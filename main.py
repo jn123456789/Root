@@ -658,6 +658,16 @@ class Eyrie:
         self.board.place_warriors(number, "birds", count)
         self.decree.record_resolution("recruit", suit)
 
+    def move(self, source, destination, count):
+        suit = self._check_decree_clearing("move", source)
+        if destination not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        if any(token.faction == "mice" and token.kind == "sympathy"
+               for token in self.board.clearings[destination].tokens):
+            raise NotImplementedError("Alliance outrage on movement is not yet implemented")
+        self.board.move_warriors("birds", source, destination, count)
+        self.decree.record_resolution("move", suit)
+
     def build(self, number):
         suit = self._check_decree_clearing("build", number)
         clearing = self.board.clearings[number]
@@ -1046,6 +1056,72 @@ class CatComputer:
                     card = min(cards, key=lambda item: item.suit == "bird")
                     self.game.perform("cats", turn.overwork, number, card)
                     return f"Overworked sawmill in clearing {number}"
+        return None
+
+
+class EyrieComputer:
+    """Choose one supported decree action; battle and outrage are not yet integrated."""
+
+    def __init__(self, game, eyrie):
+        if game.board is not eyrie.board or game.scores.get("birds") is not eyrie.score:
+            raise ValueError("The Eyrie's actions must use the game's board and score")
+        self.game = game
+        self.eyrie = eyrie
+
+    def step(self):
+        self.game._require_turn("birds")
+        if self.game.phase != "daylight":
+            raise ValueError("Eyrie AI can only act during daylight")
+        faction = self.eyrie
+        if not faction.can_start_daylight():
+            raise ValueError("Add a card to the decree before daylight")
+        action = faction.decree.next_action()
+        if action is None:
+            return None
+        if action == "battle":
+            raise NotImplementedError("Eyrie battle resolution is not yet implemented")
+        needed = faction.decree.suits_needed(action)
+        matches = lambda state: state.clearing.suit in needed or "bird" in needed
+        states = sorted(faction.board.clearings.items())
+        if action == "recruit":
+            required = 2 if faction.leader == "charismatic" else 1
+            supply = 20 - sum(state.warriors["birds"] for _, state in states)
+            for number, state in states:
+                if supply >= required and matches(state) and any(
+                    piece.faction == "birds" and piece.kind == "roost"
+                    for piece in state.buildings
+                ):
+                    self.game.perform("birds", faction.recruit, number)
+                    return f"Recruited in clearing {number}"
+        elif action == "move":
+            blocked_by_outrage = False
+            for source, state in states:
+                if not state.warriors["birds"] or not matches(state):
+                    continue
+                for destination in adjacent_clearings(source):
+                    target = faction.board.clearings[destination]
+                    if "birds" not in (state.ruler(), target.ruler()):
+                        continue
+                    if any(token.faction == "mice" and token.kind == "sympathy"
+                           for token in target.tokens):
+                        blocked_by_outrage = True
+                        continue
+                    self.game.perform("birds", faction.move, source, destination, 1)
+                    return f"Moved from clearing {source} to {destination}"
+            if blocked_by_outrage:
+                raise NotImplementedError("Alliance outrage on movement is not yet implemented")
+        elif action == "build":
+            roosts = sum(piece.faction == "birds" and piece.kind == "roost"
+                         for _, state in states for piece in state.buildings)
+            for number, state in states:
+                if (roosts < 7 and matches(state) and state.ruler() == "birds"
+                    and state.available_slots > 0
+                    and not any(piece.faction == "birds" and piece.kind == "roost"
+                                for piece in state.buildings)
+                    and not any(token.faction == "cats" and token.kind == "keep"
+                                for token in state.tokens)):
+                    self.game.perform("birds", faction.build, number)
+                    return f"Built roost in clearing {number}"
         return None
 
 

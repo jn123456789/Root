@@ -657,6 +657,50 @@ class CatComputerTest(unittest.TestCase):
             ))
 
 
+class EyrieComputerTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        self.score = main.FactionScore()
+        self.deck = main.SharedDeck(random.Random(1))
+        self.eyrie = main.Eyrie(self.board, self.score, self.deck, [], "builder")
+        self.eyrie.setup(3)
+        self.game = main.TurnLoop(self.board, {"birds": self.score}, ["birds"])
+        self.game.finish_phase("birds")
+        self.ai = main.EyrieComputer(self.game, self.eyrie)
+
+    def test_completes_recruit_and_move_decree(self):
+        self.assertEqual(self.ai.step(), "Recruited in clearing 3")
+        self.assertEqual(self.board.clearings[3].warriors["birds"], 7)
+        self.assertEqual(self.ai.step(), "Moved from clearing 3 to 6")
+        self.assertEqual(self.board.clearings[6].warriors["birds"], 1)
+        self.assertIsNone(self.ai.step())
+        self.assertIsNone(self.eyrie.decree.next_action())
+
+    def test_decree_movement_rejects_outrage_without_mutation(self):
+        self.eyrie.recruit(3)
+        self.board.clearings[6].add_token("mice", "sympathy")
+        with self.assertRaises(NotImplementedError):
+            self.eyrie.move(3, 6, 1)
+        self.assertEqual(self.board.clearings[3].warriors["birds"], 7)
+        self.assertEqual(self.eyrie.decree.suits_needed("move"), ["bird"])
+
+    def test_ai_surfaces_unimplemented_battle(self):
+        card = self.deck.draw()[0]
+        self.eyrie.hand.append(card)
+        self.eyrie.add_to_decree("battle", card)
+        self.ai.step()
+        self.ai.step()
+        with self.assertRaises(NotImplementedError):
+            self.ai.step()
+        self.assertEqual(self.eyrie.decree.next_action(), "battle")
+
+    def test_ai_does_not_skip_required_action_when_no_recruits_remain(self):
+        self.board.place_warriors(3, "birds", 14)
+        self.assertIsNone(self.ai.step())
+        self.assertEqual(self.eyrie.decree.next_action(), "recruit")
+        self.assertEqual(self.game.phase, "daylight")
+
+
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
         deck = main.SharedDeck(random.Random(1))

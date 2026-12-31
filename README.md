@@ -58,9 +58,9 @@ before `bundle install`.
 movement, scoring, shared-deck, initial battle logic, some cats actions, parts
 of the Eyrie decree, some Woodland Alliance actions, and a turn-phase
 coordinator. The coordinator requires callers to enforce faction-specific
-phase rules and is not connected to the window. A partial cats AI can choose
-among implemented build, recruit, and overwork actions; it cannot play a
-complete turn. The window currently shows an
+phase rules and is not connected to the window. Partial cats and Eyrie AI can
+choose some implemented actions, but cannot play complete turns. The window
+currently shows an
 interactive map preview only; it is not a playable version of the game. Full
 battles, card effects, faction turns, and the remaining AI are not yet implemented.
 The playable version below still requires Ruby.
