@@ -1,6 +1,7 @@
 """Root Python port: woodland map preview. Game rules are not yet ported."""
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,95 @@ def adjacent_clearings(number):
     if number not in CLEARINGS:
         raise ValueError(f"Unknown clearing: {number}")
     return sorted(b if a == number else a for a, b in PATHS if number in (a, b))
+
+
+WARRIOR_FACTIONS = frozenset(("cats", "birds", "mice"))
+
+
+@dataclass(frozen=True)
+class Building:
+    faction: str
+    kind: str
+
+
+@dataclass
+class ClearingState:
+    clearing: Clearing
+    warriors: Counter = field(default_factory=Counter)
+    buildings: list = field(default_factory=list)
+
+    @property
+    def available_slots(self):
+        return self.clearing.slots - len(self.buildings) - int(self.clearing.ruin)
+
+    def add_building(self, faction, kind):
+        if faction not in WARRIOR_FACTIONS:
+            raise ValueError(f"Unknown faction: {faction}")
+        if not kind:
+            raise ValueError("A building kind is required")
+        if self.available_slots <= 0:
+            raise ValueError("No building slots are available")
+        self.buildings.append(Building(faction, kind))
+
+    def ruler(self):
+        counts = Counter(self.warriors)
+        counts.update(building.faction for building in self.buildings)
+        if not counts or max(counts.values()) <= 0:
+            return None
+        highest = max(counts.values())
+        leaders = [faction for faction, count in counts.items() if count == highest]
+        if "birds" in leaders:
+            return "birds"
+        return leaders[0] if len(leaders) == 1 else None
+
+
+class WoodlandBoard:
+    def __init__(self):
+        self.clearings = {
+            number: ClearingState(clearing) for number, clearing in CLEARINGS.items()
+        }
+
+    def place_warriors(self, number, faction, count):
+        if faction not in WARRIOR_FACTIONS:
+            raise ValueError(f"Unknown faction: {faction}")
+        if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+            raise ValueError("Warrior count must be a positive integer")
+        if number not in self.clearings:
+            raise ValueError(f"Unknown clearing: {number}")
+        self.clearings[number].warriors[faction] += count
+
+    def move_warriors(self, faction, source, destination, count):
+        if faction not in WARRIOR_FACTIONS:
+            raise ValueError(f"Unknown faction: {faction}")
+        if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+            raise ValueError("Warrior count must be a positive integer")
+        if source not in self.clearings or destination not in self.clearings:
+            raise ValueError("Unknown clearing")
+        if destination not in adjacent_clearings(source):
+            raise ValueError("Clearings are not connected by a path")
+        start = self.clearings[source]
+        end = self.clearings[destination]
+        if start.warriors[faction] < count:
+            raise ValueError("Not enough warriors in the starting clearing")
+        if faction not in (start.ruler(), end.ruler()):
+            raise ValueError("The faction must rule the starting or destination clearing")
+        start.warriors[faction] -= count
+        end.warriors[faction] += count
+
+    def meets_dominance(self, faction, suit):
+        if faction not in WARRIOR_FACTIONS:
+            raise ValueError(f"Unknown faction: {faction}")
+        if suit == "bird":
+            return any(
+                self.clearings[a].ruler() == faction and self.clearings[b].ruler() == faction
+                for a, b in ((1, 3), (2, 4))
+            )
+        if suit not in ("fox", "rabbit", "mouse"):
+            raise ValueError(f"Unknown dominance suit: {suit}")
+        return sum(
+            state.clearing.suit == suit and state.ruler() == faction
+            for state in self.clearings.values()
+        ) >= 3
 
 
 def main():
