@@ -117,17 +117,13 @@ module Root
 
       def place_wood_in_all_sawmills
         sawmill_clearings = board.clearings_with(:sawmill)
-        if wood.count > sawmill_clearings.count
-          sawmill_clearings.each do |cl|
-            cl.buildings_of_type(:sawmill).count.times do
-              place_wood(cl)
-            end
-          end
+        sawmill_opts = []
+        sawmill_clearings.each do |cl|
+          cl.buildings_of_type(:sawmill).each { sawmill_opts << cl }
+        end
+        if wood.count >= sawmill_opts.count
+          sawmill_opts.each { |cl| place_wood(cl) }
         else
-          sawmill_opts = []
-          sawmill_clearings.each do |cl|
-            cl.buildings_of_type(:sawmill).each { sawmill_opts << cl }
-          end
           until wood.count.zero?
             player.choose(:c_overwork, sawmill_opts, required: true) do |cl|
               sawmill_opts.delete_first(cl)

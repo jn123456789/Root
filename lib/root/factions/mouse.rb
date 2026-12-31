@@ -168,7 +168,7 @@ module Root
           supporters.delete(card)
         end
 
-        discard_down_to_five_supporters
+        discard_down_to_five_supporters if bases.count == 3
         lose_half_officers
       end
 
@@ -190,7 +190,7 @@ module Root
 
         other_faction.player.choose(:m_outrage_card, card_opts, required: true) do |card|
           other_faction.hand.delete(card)
-          supporters << card
+          add_to_supporters([card])
         end
       end
 
@@ -227,7 +227,10 @@ module Root
       end
 
       def revolt_in_clearing(clearing)
-        do_big_damage(clearing)
+        do_big_damage(clearing).group_by(&:faction).each do |faction, pieces|
+          other = players.fetch_player(faction).faction
+          Actions::Battle.new(clearing, self, other).use_for_post_battle(pieces)
+        end
         board
           .clearings_with(:sympathy)
           .count { |cl| cl.suit == clearing.suit }
@@ -274,6 +277,8 @@ module Root
       end
 
       def spread_sympathy_options
+        return [] if sympathy.empty?
+
         sympathetic = board.clearings_with(:sympathy)
         if sympathetic.empty?
           return board.clearings_without_keep.select { |cl| enough_supporters?(cl) }
@@ -368,7 +373,7 @@ module Root
       end
 
       def train
-        do_until_stopped(:m_train, proc { train_options }) do |card|
+        do_until_stopped(:m_train, proc { meeples.empty? ? [] : train_options }) do |card|
           promote_officer
           discard_card(card)
         end
@@ -440,7 +445,9 @@ module Root
       end
 
       def organize_options
-        board.clearings_with_meeples(:mice).reject(&:sympathetic?)
+        return [] if sympathy.empty?
+
+        board.clearings_with_meeples(:mice).reject { |clearing| clearing.sympathetic? || clearing.keep? }
       end
 
       def organize

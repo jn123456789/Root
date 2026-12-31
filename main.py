@@ -1,4 +1,4 @@
-"""Incomplete Root Python port; the window is a map preview, not a game."""
+"""Experimental Python rules port; the playable pygame UI uses the Ruby engine."""
 
 from collections import Counter
 from dataclasses import dataclass, field
@@ -1599,72 +1599,8 @@ class EyrieComputer:
 
 
 def main():
-    try:
-        import pygame
-    except ImportError:
-        raise SystemExit("Pygame is required: python3 -m pip install pygame")
-
-    pygame.init()
-    try:
-        screen = pygame.display.set_mode((1140, 720))
-        pygame.display.set_caption("Root - Python map preview (not playable)")
-        font = pygame.font.Font(None, 24)
-        small = pygame.font.Font(None, 20)
-        title = pygame.font.Font(None, 32)
-        clock = pygame.time.Clock()
-        colors = {"fox": "#c46a49", "mouse": "#dcb86c", "rabbit": "#d9cedd"}
-        selected = None
-        running = True
-
-        def text(value, x, y, color="#f1eee1", size=font):
-            screen.blit(size.render(value, True, color), (x, y))
-
-        while running:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    running = False
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    for number, (x, y) in POSITIONS.items():
-                        if pygame.Rect(x, y, 145, 74).collidepoint(event.pos):
-                            selected = number
-                            break
-
-            screen.fill("#182821")
-            text("ROOT / THE WOODLANDS", 24, 18, "#edc975", title)
-            text("Map preview only - click a clearing for details.", 26, 50, "#b6c8b7", small)
-            for a, b in PATHS:
-                ax, ay = POSITIONS[a]
-                bx, by = POSITIONS[b]
-                pygame.draw.line(screen, "#768b70", (ax + 72, ay + 37), (bx + 72, by + 37))
-            for number, clearing in CLEARINGS.items():
-                x, y = POSITIONS[number]
-                rect = pygame.Rect(x, y, 145, 74)
-                pygame.draw.rect(screen, "#263c30", rect)
-                pygame.draw.rect(screen, "#edc975" if selected == number else colors[clearing.suit], rect, 2)
-                text(f"{number}  {clearing.suit.capitalize()}", x + 7, y + 5, colors[clearing.suit])
-                text(f"Slots: {clearing.slots}", x + 7, y + 29, size=small)
-                text("Ruin" if clearing.ruin else "No ruin", x + 7, y + 49, "#b6c8b7", small)
-            for name, (x, y) in FOREST_POSITIONS.items():
-                pygame.draw.rect(screen, "#50725d", (x, y, 42, 28))
-                text(name, x + 8, y + 4)
-
-            pygame.draw.rect(screen, "#23342c", (740, 0, 400, 720))
-            text("Python port - in progress", 758, 20, "#edc975", title)
-            text("This is a map preview, not a playable game.", 758, 65, size=small)
-            text("Rules, turns, and AI are not connected yet.", 758, 90, size=small)
-            if selected is not None:
-                clearing = CLEARINGS[selected]
-                text(f"Clearing {selected}: {clearing.suit}", 758, 150)
-                text(f"Building slots: {clearing.slots}", 758, 180)
-                text(f"Ruin: {'yes' if clearing.ruin else 'no'}", 758, 210)
-                text("Paths: " + ", ".join(map(str, adjacent_clearings(selected))), 758, 240)
-            text("Escape closes the preview.", 24, 685, "#b6c8b7", small)
-            pygame.display.flip()
-            clock.tick(30)
-    finally:
-        pygame.quit()
+    from pygame_game import main as play
+    play()
 
 
 if __name__ == "__main__":

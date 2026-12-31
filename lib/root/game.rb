@@ -73,11 +73,13 @@ module Root
     end
 
     def handle_coalition_victory(winner)
-      return unless coalition_winner(winner)
+      faction = coalition_winner(winner)
+      return unless faction
 
-      coalition_winner.add_to_history(
+      player = players.fetch_player(faction)
+      player.add_to_history(
         :f_game_over,
-        winner: coalition_winner.faction.faction_symbol,
+        winner: faction,
         type: :coalition
       )
     end

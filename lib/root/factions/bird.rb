@@ -137,6 +137,8 @@ module Root
 
       def add_cards_to_decree
         card = add_to_decree(req: true, birds_allowed: true)
+        return unless card
+
         add_to_decree(req: false, birds_allowed: card.suit != :bird)
       end
 
@@ -205,7 +207,8 @@ module Root
 
       def evening
         super
-        vps = VICTORY_POINTS[:roost][current_number_out(:roost) - 1]
+        roosts_out = current_number_out(:roost)
+        vps = roosts_out.zero? ? 0 : VICTORY_POINTS[:roost][roosts_out - 1]
         gain_vps(vps)
 
         draw_cards

@@ -23,7 +23,12 @@ module Root
       def call
         @type = :battle
         ambush
-        return true if attacker.max_hit(clearing, ally: @ally).zero?
+        if attacker.max_hit(clearing, ally: @ally).zero?
+          pieces_removed.flatten!
+          attacker.post_battle(self)
+          defender.post_battle(self)
+          return true
+        end
 
         atk, def_roll = assign_dice_rolls
 
