@@ -201,6 +201,35 @@ class BattlePrimitivesTest(unittest.TestCase):
         self.assertEqual(state.tokens, [])
         self.assertEqual(score_a.points, 10)
 
+    def test_resolve_battle_applies_ambush_and_improvements(self):
+        state = main.WoodlandBoard().clearings[5]
+        state.warriors.update({"cats": 2, "birds": 2})
+        cat_score, bird_score = main.FactionScore(), main.FactionScore()
+        ambush = main.Card("rabbit", "Ambush", "ambush")
+
+        removed = main.resolve_battle(
+            state, "cats", "birds", cat_score, bird_score, (0, 0),
+            attacker_card=ambush,
+            defender_improvements=("Armorers",),
+        )
+        self.assertEqual(state.warriors["cats"], 2)
+        self.assertEqual(state.warriors["birds"], 1)
+        self.assertIn("cats", removed)
+        self.assertIn("birds", removed)
+
+    def test_ambush_cancels_when_both_sides_play(self):
+        state = main.WoodlandBoard().clearings[5]
+        state.warriors.update({"cats": 2, "birds": 2})
+        cat_score, bird_score = main.FactionScore(), main.FactionScore()
+        ambush = main.Card("rabbit", "Ambush", "ambush")
+        removed = main.resolve_battle(
+            state, "cats", "birds", cat_score, bird_score, (1, 1),
+            attacker_card=ambush, defender_card=ambush,
+        )
+        self.assertEqual(state.warriors["cats"], 1)
+        self.assertEqual(state.warriors["birds"], 1)
+        self.assertIn("cats", removed)
+
 
 class FactionScoreTest(unittest.TestCase):
     def test_dominance_changes_victory_condition_and_disables_point_scoring(self):
@@ -899,14 +928,13 @@ class EyrieComputerTest(unittest.TestCase):
         self.assertIn(fox, alliance.supporters)
         self.assertIn(bird, self.eyrie.hand)
 
-    def test_ai_surfaces_unimplemented_battle(self):
+    def test_ai_waits_when_battle_has_no_enemy_target(self):
         card = self.deck.draw()[0]
         self.eyrie.hand.append(card)
         self.eyrie.add_to_decree("battle", card)
         self.ai.step()
         self.ai.step()
-        with self.assertRaises(NotImplementedError):
-            self.ai.step()
+        self.assertIsNone(self.ai.step())
         self.assertEqual(self.eyrie.decree.next_action(), "battle")
 
     def test_ai_does_not_skip_required_action_when_no_recruits_remain(self):
