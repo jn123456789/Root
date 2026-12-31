@@ -418,6 +418,116 @@ class WoodlandAllianceTest(unittest.TestCase):
         self.assertIn(sixth, self.alliance.supporters)
         self.assertEqual(len(self.alliance.supporters), 6)
 
+    def test_revolt_removes_enemies_places_base_and_promotes_officer(self):
+        state = self.board.clearings[9]
+        state.add_token("mice", "sympathy")
+        self.board.clearings[2].add_token("mice", "sympathy")
+        state.add_token("cats", "wood")
+        self.board.place_warriors(9, "birds", 2)
+        mouse = self.mobilize_suit("mouse")
+        bird = self.mobilize_suit("bird")
+
+        removed = self.alliance.revolt(9, [mouse, bird])
+
+        self.assertCountEqual(removed, [main.Token("cats", "wood"),
+                                        main.Building("cats", "workshop")])
+        self.assertEqual(state.warriors["cats"], 0)
+        self.assertEqual(state.warriors["birds"], 0)
+        self.assertEqual(state.warriors["mice"], 2)
+        self.assertIn(main.Building("mice", "base"), state.buildings)
+        self.assertIn(main.Token("mice", "sympathy"), state.tokens)
+        self.assertEqual(self.score.points, 2)
+        self.assertEqual(self.alliance.officers, 1)
+        self.assertEqual(self.alliance.warrior_supply(), 7)
+        self.assertEqual(self.alliance.supporters, [])
+
+    def test_revolt_checks_base_and_supporters_before_changing_board(self):
+        state = self.board.clearings[9]
+        state.add_token("mice", "sympathy")
+        self.board.clearings[2].add_building("mice", "base")
+        mouse = self.mobilize_suit("mouse")
+        bird = self.mobilize_suit("bird")
+        with self.assertRaises(ValueError):
+            self.alliance.revolt(9, [mouse, bird])
+        self.assertEqual(state.warriors["cats"], 1)
+        self.assertIn(main.Building("cats", "workshop"), state.buildings)
+        self.assertEqual(self.alliance.supporters, [mouse, bird])
+        self.assertEqual(self.score.points, 0)
+
+    def test_revolt_never_uses_more_than_available_warriors(self):
+        self.board.place_warriors(5, "mice", 9)
+        self.board.clearings[9].add_token("mice", "sympathy")
+        self.board.clearings[2].add_token("mice", "sympathy")
+        mouse = self.mobilize_suit("mouse")
+        bird = self.mobilize_suit("bird")
+        self.alliance.revolt(9, [mouse, bird])
+        self.assertEqual(self.board.clearings[9].warriors["mice"], 1)
+        self.assertEqual(self.alliance.officers, 0)
+        self.assertEqual(self.alliance.warrior_supply(), 0)
+
+    def test_train_requires_matching_base_and_available_warrior(self):
+        fox = next(card for card in self.hand if card.suit == "fox")
+        mouse = next(card for card in self.hand if card.suit == "mouse")
+        self.board.clearings[9].add_building("mice", "base")
+        with self.assertRaises(ValueError):
+            self.alliance.train(fox)
+        self.assertIn(fox, self.hand)
+        self.alliance.train(mouse)
+        self.assertEqual(self.alliance.officers, 1)
+        self.assertNotIn(mouse, self.hand)
+        self.assertTrue(mouse in self.deck.discard_pile
+                        or mouse in self.deck.available_dominance.values())
+        self.board.place_warriors(5, "mice", 9)
+        bird = next(card for card in self.hand if card.suit == "bird")
+        with self.assertRaises(ValueError):
+            self.alliance.train(bird)
+        self.assertIn(bird, self.hand)
+
+
+class AllianceEveningTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        self.score = main.FactionScore()
+        self.deck = main.SharedDeck(random.Random(16))
+        self.alliance = main.WoodlandAlliance(self.board, self.score, self.deck, [])
+        self.alliance.officers = 2
+        self.board.clearings[5].add_building("mice", "base")
+        self.turn = main.AllianceEvening(self.alliance)
+
+    def test_recruit_and_organize_spend_military_operations(self):
+        self.turn.recruit(5)
+        self.assertEqual(self.board.clearings[5].warriors["mice"], 1)
+        self.turn.organize(5)
+        self.assertEqual(self.board.clearings[5].warriors["mice"], 0)
+        self.assertIn(main.Token("mice", "sympathy"), self.board.clearings[5].tokens)
+        self.assertEqual(self.alliance.warrior_supply(), 8)
+        self.assertEqual(self.turn.actions, 0)
+        with self.assertRaises(ValueError):
+            self.turn.recruit(5)
+
+    def test_move_requires_rule_and_spends_action_only_on_success(self):
+        self.board.place_warriors(5, "mice", 2)
+        self.board.place_warriors(5, "cats", 3)
+        with self.assertRaises(ValueError):
+            self.turn.move(5, 1, 1)
+        self.assertEqual(self.turn.actions, 2)
+        self.board.place_warriors(5, "mice", 1)
+        self.turn.move(5, 1, 1)
+        self.assertEqual(self.board.clearings[1].warriors["mice"], 1)
+        self.assertEqual(self.turn.actions, 1)
+
+    def test_cannot_recruit_without_supply_or_organize_in_keep(self):
+        self.board.place_warriors(5, "mice", 8)
+        with self.assertRaises(ValueError):
+            self.turn.recruit(5)
+        self.board.clearings[1].add_token("cats", "keep")
+        self.board.clearings[5].warriors["mice"] -= 1
+        self.board.place_warriors(1, "mice", 1)
+        with self.assertRaises(ValueError):
+            self.turn.organize(1)
+        self.assertEqual(self.turn.actions, 2)
+        self.assertEqual(self.board.clearings[1].warriors["mice"], 1)
+
 
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):

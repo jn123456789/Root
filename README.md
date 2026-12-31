@@ -56,10 +56,10 @@ before `bundle install`.
 
 `main.py` is an incomplete Python/Pygame port. It includes initial board,
 movement, scoring, shared-deck, initial battle logic, some cats actions, parts
-of the Eyrie decree, and Woodland Alliance supporter and sympathy rules. The
-window currently shows an interactive map preview only; it is not a playable
-version of the game. Full battles, card effects, faction turns, and Python AI
-are not yet implemented. The playable version below still requires Ruby.
+of the Eyrie decree, and some Woodland Alliance actions. The window currently
+shows an interactive map preview only; it is not a playable version of the
+game. Full battles, card effects, faction turns, and Python AI are not yet
+implemented. The playable version below still requires Ruby.
 
 On Chromebook Linux, Debian, or Ubuntu, install Python and Pygame in a virtual
 environment from the repository directory:

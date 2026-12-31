@@ -1,4 +1,4 @@
-"""Root Python port: woodland map preview. Game rules are not yet ported."""
+"""Incomplete Root Python port; the window is a map preview, not a game."""
 
 from collections import Counter
 from dataclasses import dataclass, field
@@ -707,7 +707,7 @@ SYMPATHY_POINTS = (0, 1, 1, 1, 2, 2, 3, 4, 4, 4)
 
 
 class WoodlandAlliance:
-    """Partial Woodland Alliance rules: supporters and spreading sympathy."""
+    """Partial Woodland Alliance rules for supporters, sympathy, and revolt."""
 
     def __init__(self, board, score, deck, hand):
         self.board = board
@@ -715,6 +715,7 @@ class WoodlandAlliance:
         self.deck = deck
         self.hand = hand
         self.supporters = []
+        self.officers = 0
         self.setup_done = False
 
     def _has_base(self):
@@ -757,6 +758,28 @@ class WoodlandAlliance:
         martial_law = any(state.warriors[faction] >= 3 for faction in ("cats", "birds"))
         return SYMPATHY_COSTS[count] + int(martial_law)
 
+    def _validate_supporters(self, cards, suit, count):
+        if len(cards) != count or len(set(cards)) != len(cards):
+            raise ValueError("Choose the required number of distinct supporters")
+        if any(card not in self.supporters or not card.matches(suit) for card in cards):
+            raise ValueError("Supporters must match the clearing's suit")
+        if any(card not in self.deck.cards or card in self.deck.draw_pile
+               or card in self.deck.discard_pile
+               or card in self.deck.available_dominance.values() for card in cards):
+            raise ValueError("Supporters contain an invalid card")
+
+    def _discard_supporters(self, cards):
+        for card in cards:
+            self.deck.discard(card)
+            self.supporters.remove(card)
+
+    def warrior_supply(self):
+        on_board = sum(state.warriors["mice"] for state in self.board.clearings.values())
+        remaining = 10 - on_board - self.officers
+        if remaining < 0:
+            raise ValueError("More Alliance warriors are in use than in the supply")
+        return remaining
+
     def spread_sympathy(self, number, cards):
         if number not in self.board.clearings:
             raise ValueError("Unknown clearing")
@@ -769,20 +792,112 @@ class WoodlandAlliance:
         if sympathetic and not any(number in adjacent_clearings(n) for n in sympathetic):
             raise ValueError("Sympathy must spread to an adjacent clearing")
         cards = list(cards)
-        if len(cards) != self.sympathy_cost(number) or len(set(cards)) != len(cards):
-            raise ValueError("Choose the required number of distinct supporters")
-        if any(card not in self.supporters or not card.matches(state.clearing.suit)
-               for card in cards):
-            raise ValueError("Supporters must match the clearing's suit")
-        if any(card not in self.deck.cards or card in self.deck.draw_pile
-               or card in self.deck.discard_pile
-               or card in self.deck.available_dominance.values() for card in cards):
-            raise ValueError("Supporters contain an invalid card")
-        for card in cards:
-            self.deck.discard(card)
-            self.supporters.remove(card)
+        self._validate_supporters(cards, state.clearing.suit, self.sympathy_cost(number))
+        self._discard_supporters(cards)
         state.add_token("mice", "sympathy")
         self.score.gain(SYMPATHY_POINTS[len(sympathetic)])
+
+    def revolt(self, number, cards):
+        if number not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        state = self.board.clearings[number]
+        suit = state.clearing.suit
+        sympathetic = self.sympathetic_clearings()
+        if number not in sympathetic:
+            raise ValueError("Revolt requires a sympathetic clearing")
+        if any(other.clearing.suit == suit and any(
+            piece.faction == "mice" and piece.kind == "base"
+            for piece in other.buildings
+        ) for other in self.board.clearings.values()):
+            raise ValueError("The base for this suit is already on the board")
+        surviving_buildings = sum(piece.faction == "mice" for piece in state.buildings)
+        if surviving_buildings + int(state.clearing.ruin) >= state.clearing.slots:
+            raise ValueError("There will be no room for the base")
+        cards = list(cards)
+        self._validate_supporters(cards, suit, 2)
+        supply = self.warrior_supply()
+        recruited = min(supply, sum(
+            self.board.clearings[n].clearing.suit == suit for n in sympathetic
+        ))
+        self._discard_supporters(cards)
+        for faction in ("cats", "birds"):
+            state.warriors[faction] = 0
+        removed = [piece for piece in state.buildings + state.tokens if piece.faction != "mice"]
+        state.buildings[:] = [piece for piece in state.buildings if piece.faction == "mice"]
+        state.tokens[:] = [piece for piece in state.tokens if piece.faction == "mice"]
+        self.score.gain(len(removed))
+        if recruited:
+            self.board.place_warriors(number, "mice", recruited)
+        if supply > recruited:
+            self.officers += 1
+        state.add_building("mice", "base")
+        return removed
+
+    def train(self, card):
+        if card not in self.hand:
+            raise ValueError("Choose a card from the Alliance hand")
+        base_suits = {
+            state.clearing.suit for state in self.board.clearings.values()
+            if any(piece.faction == "mice" and piece.kind == "base"
+                   for piece in state.buildings)
+        }
+        if not any(card.matches(suit) for suit in base_suits):
+            raise ValueError("The card must match a built base")
+        if self.warrior_supply() == 0:
+            raise ValueError("No Alliance warriors remain")
+        self.deck.discard(card)
+        self.hand.remove(card)
+        self.officers += 1
+
+
+class AllianceEvening:
+    """Alliance military operations excluding battles, which are not yet integrated."""
+
+    def __init__(self, alliance):
+        self.alliance = alliance
+        self.actions = alliance.officers
+
+    def _require_action(self):
+        if self.actions <= 0:
+            raise ValueError("No military operations remain")
+
+    def recruit(self, number):
+        self._require_action()
+        board = self.alliance.board
+        if number not in board.clearings:
+            raise ValueError("Unknown clearing")
+        if not any(piece.faction == "mice" and piece.kind == "base"
+                   for piece in board.clearings[number].buildings):
+            raise ValueError("Recruitment requires an Alliance base")
+        if self.alliance.warrior_supply() <= 0:
+            raise ValueError("No Alliance warriors remain")
+        board.place_warriors(number, "mice", 1)
+        self.actions -= 1
+
+    def move(self, source, destination, count):
+        self._require_action()
+        self.alliance.board.move_warriors("mice", source, destination, count)
+        self.actions -= 1
+
+    def organize(self, number):
+        self._require_action()
+        board = self.alliance.board
+        if number not in board.clearings:
+            raise ValueError("Unknown clearing")
+        state = board.clearings[number]
+        sympathetic = self.alliance.sympathetic_clearings()
+        if number in sympathetic:
+            raise ValueError("The clearing already has sympathy")
+        if len(sympathetic) >= len(SYMPATHY_POINTS):
+            raise ValueError("No sympathy tokens remain")
+        if state.warriors["mice"] <= 0:
+            raise ValueError("Organizing requires an Alliance warrior")
+        if any(token.faction == "cats" and token.kind == "keep" for token in state.tokens):
+            raise ValueError("Sympathy cannot be placed in the keep clearing")
+        state.warriors["mice"] -= 1
+        state.add_token("mice", "sympathy")
+        self.alliance.score.gain(SYMPATHY_POINTS[len(sympathetic)])
+        self.actions -= 1
 
 
 def main():
