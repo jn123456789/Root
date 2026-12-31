@@ -46,6 +46,21 @@ RSpec.describe Root::Actions::Battle do
           .to change(faction, :victory_points).by(1)
         expect(clearings[:five].buildings.count).to eq(0)
       end
+
+      it 'does not award points to an attacker using dominance' do
+        players = Root::Players::List.new(player, mouse_player)
+        player.players = players
+        allow(player).to receive(:pick_option).and_return(0)
+        faction.play_card(Root::Cards::Dominance.new(suit: :bird))
+
+        clearings[:five].place_meeple(faction.meeples.pop)
+        clearings[:five].place_token(mouse_faction.sympathy.pop)
+
+        faction.battle
+
+        expect(faction.victory_points).to eq(:bird)
+        expect(clearings[:five].tokens).to be_empty
+      end
     end
   end
 

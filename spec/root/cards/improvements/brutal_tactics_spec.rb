@@ -38,5 +38,24 @@ RSpec.describe Root::Cards::Improvements::BrutalTactics do
       expect(battle_cl.meeples_of_type(:cats).count).to eq(3)
       expect(battle_cl.meeples_of_type(:birds).count).to eq(0)
     end
+
+    it 'does not award points to a defender using dominance' do
+      allow(player).to receive(:pick_option).and_return(0)
+      allow(bird_player).to receive(:pick_option).and_return(0)
+      player.players = Root::Players::List.new(player, bird_player)
+      bird_faction.play_card(Root::Cards::Dominance.new(suit: :bird))
+
+      battle_cl = clearings[:one]
+      faction.place_meeple(battle_cl)
+      bird_faction.place_meeple(battle_cl)
+      allow_any_instance_of(Root::Actions::Battle).
+        to receive(:dice_roll).and_return(1, 0)
+      faction.improvements << Root::Cards::Improvements::BrutalTactics.new
+
+      faction.battle
+
+      expect(bird_faction.victory_points).to eq(:bird)
+      expect(battle_cl.meeples_of_type(:birds)).to be_empty
+    end
   end
 end

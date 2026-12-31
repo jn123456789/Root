@@ -135,7 +135,7 @@ module Root
         pieces_removed.compact!
 
         pieces_removed.count(&:points_for_removing?).times do
-          attacker.victory_points += 1
+          attacker.gain_vps(1)
         end
 
         pieces_removed
@@ -221,7 +221,7 @@ module Root
         faction.player.choose(:f_brutal_tactics, opts, info: info) do
           faction.player.add_to_history(:f_brutal_tactics)
           self.actual_attack += 1
-          defender.victory_points += 1
+          defender.gain_vps(1)
         end
       end
 
