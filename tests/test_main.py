@@ -357,6 +357,68 @@ class EyrieTest(unittest.TestCase):
         self.assertEqual(self.eyrie.used_leaders, [])
 
 
+class WoodlandAllianceTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        main.setup_cats(self.board, 1, {
+            "sawmill": 1, "recruiter": 5, "workshop": 9,
+        })
+        self.deck = main.SharedDeck(random.Random(15))
+        self.hand = self.deck.draw(54)
+        self.score = main.FactionScore()
+        self.alliance = main.WoodlandAlliance(self.board, self.score, self.deck, self.hand)
+
+    def mobilize_suit(self, suit):
+        card = next(card for card in self.hand if card.suit == suit)
+        self.alliance.mobilize(card)
+        return card
+
+    def test_setup_draws_three_supporters_once(self):
+        deck = main.SharedDeck(random.Random(1))
+        alliance = main.WoodlandAlliance(self.board, self.score, deck, [])
+        alliance.setup()
+        self.assertEqual(len(alliance.supporters), 3)
+        self.assertEqual(len(deck.draw_pile), 51)
+        with self.assertRaises(ValueError):
+            alliance.setup()
+
+    def test_spread_uses_supporters_adjacency_and_scores(self):
+        mouse = self.mobilize_suit("mouse")
+        bird = self.mobilize_suit("bird")
+        self.alliance.spread_sympathy(9, [mouse])
+        self.assertEqual(self.score.points, 0)
+        with self.assertRaises(ValueError):
+            self.alliance.spread_sympathy(6, [bird])
+        self.assertIn(bird, self.alliance.supporters)
+        self.alliance.spread_sympathy(12, [bird])
+        self.assertEqual(self.score.points, 1)
+        self.assertEqual(self.alliance.sympathetic_clearings(), [9, 12])
+        self.assertEqual(self.alliance.supporters, [])
+
+    def test_martial_law_keep_and_duplicate_supporter_validation(self):
+        self.board.place_warriors(9, "cats", 2)
+        mouse = self.mobilize_suit("mouse")
+        bird = self.mobilize_suit("bird")
+        self.assertEqual(self.alliance.sympathy_cost(9), 2)
+        for number, cards in ((1, [bird]), (9, [mouse, mouse]), (9, [mouse])):
+            with self.assertRaises(ValueError):
+                self.alliance.spread_sympathy(number, cards)
+        self.assertEqual(len(self.alliance.supporters), 2)
+        self.alliance.spread_sympathy(9, [mouse, bird])
+        self.assertEqual(len(self.alliance.supporters), 0)
+
+    def test_supporter_limit_and_mobilize_with_a_base(self):
+        cards = [self.mobilize_suit("fox") for _ in range(5)]
+        overflow = self.mobilize_suit("fox")
+        self.assertEqual(self.alliance.supporters, cards)
+        self.assertTrue(overflow in self.deck.discard_pile
+                        or overflow in self.deck.available_dominance.values())
+        self.board.clearings[5].add_building("mice", "base")
+        sixth = self.mobilize_suit("mouse")
+        self.assertIn(sixth, self.alliance.supporters)
+        self.assertEqual(len(self.alliance.supporters), 6)
+
+
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
         deck = main.SharedDeck(random.Random(1))

@@ -702,6 +702,89 @@ class Eyrie:
         self.cards_added.clear()
 
 
+SYMPATHY_COSTS = (1, 1, 1, 2, 2, 2, 3, 3, 3, 3)
+SYMPATHY_POINTS = (0, 1, 1, 1, 2, 2, 3, 4, 4, 4)
+
+
+class WoodlandAlliance:
+    """Partial Woodland Alliance rules: supporters and spreading sympathy."""
+
+    def __init__(self, board, score, deck, hand):
+        self.board = board
+        self.score = score
+        self.deck = deck
+        self.hand = hand
+        self.supporters = []
+        self.setup_done = False
+
+    def _has_base(self):
+        return any(piece.faction == "mice" and piece.kind == "base"
+                   for state in self.board.clearings.values() for piece in state.buildings)
+
+    def _add_supporter(self, card):
+        if not self._has_base() and len(self.supporters) >= 5:
+            self.deck.discard(card)
+        else:
+            self.supporters.append(card)
+
+    def setup(self):
+        if self.setup_done:
+            raise ValueError("Woodland Alliance is already set up")
+        for card in self.deck.draw(3):
+            self._add_supporter(card)
+        self.setup_done = True
+
+    def mobilize(self, card):
+        if card not in self.hand:
+            raise ValueError("Choose a card from the Alliance hand")
+        self._add_supporter(card)
+        self.hand.remove(card)
+
+    def sympathetic_clearings(self):
+        return [
+            number for number, state in self.board.clearings.items()
+            if any(token.faction == "mice" and token.kind == "sympathy"
+                   for token in state.tokens)
+        ]
+
+    def sympathy_cost(self, number):
+        if number not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        count = len(self.sympathetic_clearings())
+        if count >= len(SYMPATHY_COSTS):
+            raise ValueError("No sympathy tokens remain")
+        state = self.board.clearings[number]
+        martial_law = any(state.warriors[faction] >= 3 for faction in ("cats", "birds"))
+        return SYMPATHY_COSTS[count] + int(martial_law)
+
+    def spread_sympathy(self, number, cards):
+        if number not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        state = self.board.clearings[number]
+        sympathetic = self.sympathetic_clearings()
+        if number in sympathetic:
+            raise ValueError("The clearing already has sympathy")
+        if any(token.faction == "cats" and token.kind == "keep" for token in state.tokens):
+            raise ValueError("Sympathy cannot be placed in the keep clearing")
+        if sympathetic and not any(number in adjacent_clearings(n) for n in sympathetic):
+            raise ValueError("Sympathy must spread to an adjacent clearing")
+        cards = list(cards)
+        if len(cards) != self.sympathy_cost(number) or len(set(cards)) != len(cards):
+            raise ValueError("Choose the required number of distinct supporters")
+        if any(card not in self.supporters or not card.matches(state.clearing.suit)
+               for card in cards):
+            raise ValueError("Supporters must match the clearing's suit")
+        if any(card not in self.deck.cards or card in self.deck.draw_pile
+               or card in self.deck.discard_pile
+               or card in self.deck.available_dominance.values() for card in cards):
+            raise ValueError("Supporters contain an invalid card")
+        for card in cards:
+            self.deck.discard(card)
+            self.supporters.remove(card)
+        state.add_token("mice", "sympathy")
+        self.score.gain(SYMPATHY_POINTS[len(sympathetic)])
+
+
 def main():
     try:
         import pygame
