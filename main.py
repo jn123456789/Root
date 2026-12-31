@@ -526,6 +526,182 @@ class CatDaylight:
         self.actions += 1
 
 
+EYRIE_LEADERS = {
+    "builder": ("recruit", "move"),
+    "commander": ("move", "battle"),
+    "charismatic": ("recruit", "battle"),
+    "despot": ("move", "build"),
+}
+DECREE_ACTIONS = ("recruit", "move", "battle", "build")
+CLEARING_SUITS = ("fox", "rabbit", "mouse")
+
+
+@dataclass(frozen=True, eq=False)
+class Vizier:
+    suit: str = "bird"
+
+
+class EyrieDecree:
+    def __init__(self, leader):
+        if leader not in EYRIE_LEADERS:
+            raise ValueError(f"Unknown Eyrie leader: {leader}")
+        self.columns = {action: [] for action in DECREE_ACTIONS}
+        self.resolved = {action: [] for action in DECREE_ACTIONS}
+        for action in EYRIE_LEADERS[leader]:
+            self.columns[action].append(Vizier())
+
+    def suits_needed(self, action):
+        if action not in self.columns:
+            raise ValueError(f"Unknown decree action: {action}")
+        remaining = [card.suit for card in self.columns[action]]
+        for suit in self.resolved[action]:
+            remaining.remove(suit)
+        return remaining
+
+    def next_action(self):
+        return next((action for action in DECREE_ACTIONS if self.suits_needed(action)), None)
+
+    def record_resolution(self, action, clearing_suit):
+        if clearing_suit not in CLEARING_SUITS:
+            raise ValueError(f"Unknown clearing suit: {clearing_suit}")
+        if action != self.next_action():
+            raise ValueError("Decree actions must be resolved in order")
+        remaining = self.suits_needed(action)
+        if clearing_suit in remaining:
+            self.resolved[action].append(clearing_suit)
+        elif "bird" in remaining:
+            self.resolved[action].append("bird")
+        else:
+            raise ValueError("The clearing does not match an unresolved decree card")
+
+    def reset_resolutions(self):
+        self.resolved = {action: [] for action in DECREE_ACTIONS}
+
+    def bird_count(self):
+        return sum(card.suit == "bird" for column in self.columns.values() for card in column)
+
+
+class Eyrie:
+    """Partial Eyrie rules: setup, decree bookkeeping, and turmoil."""
+
+    def __init__(self, board, score, deck, hand, leader):
+        self.board = board
+        self.score = score
+        self.deck = deck
+        self.hand = hand
+        self.leader = leader
+        self.decree = EyrieDecree(leader)
+        self.used_leaders = []
+        self.cards_added = []
+
+    def setup(self, corner):
+        if corner not in OPPOSITE_CORNERS:
+            raise ValueError("The first roost must be in a corner")
+        if any(state.warriors["birds"] or any(piece.faction == "birds"
+               for piece in state.buildings + state.tokens) for state in self.board.clearings.values()):
+            raise ValueError("Eyrie pieces have already been placed")
+        keeps = [n for n, state in self.board.clearings.items()
+                 if any(piece.faction == "cats" and piece.kind == "keep"
+                        for piece in state.tokens)]
+        if keeps and (len(keeps) != 1 or keeps[0] not in OPPOSITE_CORNERS
+                      or OPPOSITE_CORNERS[keeps[0]] != corner):
+            raise ValueError("The first roost must be opposite the keep")
+        clearing = self.board.clearings[corner]
+        if clearing.available_slots < 1:
+            raise ValueError("The roost needs an available building slot")
+        clearing.add_building("birds", "roost")
+        self.board.place_warriors(corner, "birds", 6)
+
+    def start_birdsong(self):
+        self.cards_added.clear()
+        self.decree.reset_resolutions()
+
+    def add_to_decree(self, action, card):
+        if action not in DECREE_ACTIONS:
+            raise ValueError(f"Unknown decree action: {action}")
+        if card not in self.hand or not isinstance(card, Card):
+            raise ValueError("Choose a card from the Eyrie hand")
+        if len(self.cards_added) >= 2:
+            raise ValueError("At most two cards can be added to the decree")
+        if card.suit == "bird" and any(added.suit == "bird" for added in self.cards_added):
+            raise ValueError("At most one bird card can be added each turn")
+        self.hand.remove(card)
+        self.decree.columns[action].append(card)
+        self.cards_added.append(card)
+
+    def can_start_daylight(self):
+        return bool(self.cards_added) or not self.hand
+
+    def _check_decree_clearing(self, action, number):
+        if not self.can_start_daylight():
+            raise ValueError("Add a card to the decree before daylight")
+        if number not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        if self.decree.next_action() != action:
+            raise ValueError("Decree actions must be resolved in order")
+        suit = self.board.clearings[number].clearing.suit
+        needed = self.decree.suits_needed(action)
+        if suit not in needed and "bird" not in needed:
+            raise ValueError("The clearing does not match an unresolved decree card")
+        return suit
+
+    def recruit(self, number):
+        suit = self._check_decree_clearing("recruit", number)
+        clearing = self.board.clearings[number]
+        if not any(piece.faction == "birds" and piece.kind == "roost"
+                   for piece in clearing.buildings):
+            raise ValueError("Recruitment requires a roost")
+        count = 2 if self.leader == "charismatic" else 1
+        on_board = sum(state.warriors["birds"] for state in self.board.clearings.values())
+        if on_board + count > 20:
+            raise ValueError("Not enough Eyrie warriors remain")
+        self.board.place_warriors(number, "birds", count)
+        self.decree.record_resolution("recruit", suit)
+
+    def build(self, number):
+        suit = self._check_decree_clearing("build", number)
+        clearing = self.board.clearings[number]
+        roosts = sum(piece.faction == "birds" and piece.kind == "roost"
+                     for state in self.board.clearings.values() for piece in state.buildings)
+        if roosts >= 7:
+            raise ValueError("No roosts remain")
+        if clearing.ruler() != "birds" or clearing.available_slots < 1:
+            raise ValueError("Building a roost requires rule and an available slot")
+        if any(piece.kind == "roost" and piece.faction == "birds"
+               for piece in clearing.buildings):
+            raise ValueError("A clearing cannot contain more than one roost")
+        if any(piece.kind == "keep" and piece.faction == "cats"
+               for piece in clearing.tokens):
+            raise ValueError("A roost cannot be built in the keep clearing")
+        clearing.add_building("birds", "roost")
+        self.decree.record_resolution("build", suit)
+
+    def turmoil(self, new_leader):
+        used = self.used_leaders + [self.leader]
+        if len(used) == len(EYRIE_LEADERS):
+            used = []
+        if new_leader not in EYRIE_LEADERS or new_leader in used:
+            raise ValueError("Choose an available leader")
+        cards = [card for column in self.decree.columns.values()
+                 for card in column if not isinstance(card, Vizier)]
+        if len(set(cards)) != len(cards) or any(
+            card not in self.deck.cards or card in self.deck.draw_pile
+            or card in self.deck.discard_pile
+            or card in self.deck.available_dominance.values()
+            for card in cards
+        ):
+            raise ValueError("Decree contains an invalid card")
+        birds = self.decree.bird_count()
+        for card in cards:
+            self.deck.discard(card)
+        if self.score.dominance is None:
+            self.score.points = max(0, self.score.points - birds)
+        self.used_leaders = used
+        self.leader = new_leader
+        self.decree = EyrieDecree(new_leader)
+        self.cards_added.clear()
+
+
 def main():
     try:
         import pygame

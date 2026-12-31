@@ -257,6 +257,106 @@ class CatDaylightTest(unittest.TestCase):
         self.assertEqual(self.board.clearings[5].warriors["cats"], 1)
 
 
+class EyrieTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        main.setup_cats(self.board, 1, {
+            "sawmill": 1, "recruiter": 5, "workshop": 9,
+        })
+        self.deck = main.SharedDeck(random.Random(12))
+        self.hand = self.deck.draw(54)
+        self.score = main.FactionScore()
+        self.eyrie = main.Eyrie(self.board, self.score, self.deck, self.hand, "builder")
+
+    def test_setup_opposite_keep(self):
+        with self.assertRaises(ValueError):
+            self.eyrie.setup(2)
+        self.assertFalse(self.board.clearings[2].buildings)
+        self.eyrie.setup(3)
+        self.assertEqual(self.board.clearings[3].warriors["birds"], 6)
+        self.assertIn(main.Building("birds", "roost"), self.board.clearings[3].buildings)
+        with self.assertRaises(ValueError):
+            self.eyrie.setup(3)
+
+    def test_add_cards_limits_and_required_card(self):
+        first = next(card for card in self.hand if card.suit == "bird")
+        second = next(card for card in self.hand if card.suit == "bird" and card is not first)
+        fox = next(card for card in self.hand if card.suit == "fox")
+        self.assertFalse(self.eyrie.can_start_daylight())
+        self.eyrie.add_to_decree("battle", first)
+        self.assertTrue(self.eyrie.can_start_daylight())
+        with self.assertRaises(ValueError):
+            self.eyrie.add_to_decree("build", second)
+        self.eyrie.add_to_decree("build", fox)
+        with self.assertRaises(ValueError):
+            self.eyrie.add_to_decree("move", second)
+        self.assertIn(second, self.hand)
+        self.assertNotIn(first, self.hand)
+
+    def test_decree_order_and_specific_cards_before_bird(self):
+        fox = next(card for card in self.hand if card.suit == "fox")
+        self.eyrie.add_to_decree("recruit", fox)
+        decree = self.eyrie.decree
+        with self.assertRaises(ValueError):
+            decree.record_resolution("move", "fox")
+        decree.record_resolution("recruit", "fox")
+        self.assertEqual(decree.suits_needed("recruit"), ["bird"])
+        decree.record_resolution("recruit", "mouse")
+        decree.record_resolution("move", "rabbit")
+        self.assertIsNone(decree.next_action())
+        self.eyrie.start_birdsong()
+        self.assertEqual(decree.next_action(), "recruit")
+        self.assertEqual(decree.suits_needed("recruit"), ["bird", "fox"])
+
+    def test_recruit_resolves_decree_and_charismatic_uses_two_warriors(self):
+        self.eyrie = main.Eyrie(self.board, self.score, self.deck, self.hand, "charismatic")
+        self.eyrie.setup(3)
+        rabbit = next(card for card in self.hand if card.suit == "rabbit")
+        self.eyrie.add_to_decree("recruit", rabbit)
+        with self.assertRaises(ValueError):
+            self.eyrie.recruit(4)
+        self.assertEqual(self.eyrie.decree.suits_needed("recruit"), ["bird", "rabbit"])
+        self.eyrie.recruit(3)
+        self.assertEqual(self.board.clearings[3].warriors["birds"], 8)
+        self.assertEqual(self.eyrie.decree.suits_needed("recruit"), ["bird"])
+
+    def test_build_checks_rule_slots_and_card_suit(self):
+        self.eyrie = main.Eyrie(self.board, self.score, self.deck, self.hand, "despot")
+        self.eyrie.setup(3)
+        fox = next(card for card in self.hand if card.suit == "fox")
+        self.eyrie.add_to_decree("build", fox)
+        self.eyrie.decree.record_resolution("move", "rabbit")
+        with self.assertRaises(ValueError):
+            self.eyrie.build(3)
+        self.board.place_warriors(6, "birds", 3)
+        self.eyrie.build(6)
+        self.assertIn(main.Building("birds", "roost"), self.board.clearings[6].buildings)
+        self.assertEqual(self.eyrie.decree.suits_needed("build"), ["bird"])
+
+    def test_turmoil_loses_bird_points_discards_cards_and_changes_leader(self):
+        bird = next(card for card in self.hand if card.suit == "bird")
+        self.eyrie.add_to_decree("build", bird)
+        self.score.gain(5)
+        with self.assertRaises(ValueError):
+            self.eyrie.turmoil("builder")
+        self.assertEqual(self.score.points, 5)
+        self.eyrie.turmoil("commander")
+        self.assertEqual(self.score.points, 2)
+        self.assertIn(bird, self.deck.discard_pile)
+        self.assertEqual(self.eyrie.decree.bird_count(), 2)
+        self.assertEqual(self.eyrie.decree.next_action(), "move")
+        self.assertEqual(self.eyrie.used_leaders, ["builder"])
+
+    def test_turmoil_keeps_dominance_and_refreshes_leaders_after_all_used(self):
+        self.score.gain(10)
+        self.score.activate_dominance("bird")
+        for leader in ("commander", "charismatic", "despot", "builder"):
+            self.eyrie.turmoil(leader)
+        self.assertEqual(self.score.points, 10)
+        self.assertEqual(self.score.dominance, "bird")
+        self.assertEqual(self.eyrie.used_leaders, [])
+
+
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
         deck = main.SharedDeck(random.Random(1))
