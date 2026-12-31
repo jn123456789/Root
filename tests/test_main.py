@@ -192,6 +192,71 @@ class FactionScoreTest(unittest.TestCase):
                 score.gain(points)
 
 
+class CatDaylightTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        main.setup_cats(self.board, 1, {
+            "sawmill": 1, "recruiter": 5, "workshop": 9,
+        })
+        self.deck = main.SharedDeck(random.Random(11))
+        self.hand = self.deck.draw(54)
+        self.score = main.FactionScore()
+        self.turn = main.CatDaylight(self.board, self.score, self.deck, self.hand)
+
+    def test_build_spends_connected_wood_scores_and_costs_an_action(self):
+        main.produce_cat_wood(self.board)
+        self.turn.build(5, "workshop", [1])
+        self.assertIn(main.Building("cats", "workshop"), self.board.clearings[5].buildings)
+        self.assertEqual(self.board.clearings[1].tokens, [main.Token("cats", "keep")])
+        self.assertEqual(self.score.points, 2)
+        self.assertEqual(self.turn.actions, 2)
+
+    def test_build_rejects_disconnected_wood_without_changing_state(self):
+        self.board.clearings[1].add_token("cats", "wood")
+        self.board.place_warriors(1, "birds", 2)
+        with self.assertRaises(ValueError):
+            self.turn.build(5, "workshop", [1])
+        self.assertIn(main.Token("cats", "wood"), self.board.clearings[1].tokens)
+        self.assertEqual(self.score.points, 0)
+        self.assertEqual(self.turn.actions, 3)
+        self.assertEqual(len(self.board.clearings[5].buildings), 1)
+
+    def test_recruit_once_and_choose_when_supply_short(self):
+        self.board.clearings[9].add_building("cats", "recruiter")
+        self.board.place_warriors(1, "cats", 13)
+        with self.assertRaises(ValueError):
+            self.turn.recruit()
+        self.turn.recruit([9])
+        self.assertEqual(self.board.clearings[9].warriors["cats"], 2)
+        self.assertEqual(self.turn.actions, 2)
+        with self.assertRaises(ValueError):
+            self.turn.recruit([5])
+        self.assertEqual(self.turn.actions, 2)
+
+    def test_overwork_and_bird_card_action(self):
+        fox = next(card for card in self.hand if card.suit == "fox" and card.kind != "dominance")
+        bird = next(card for card in self.hand if card.suit == "bird" and card.kind != "dominance")
+        wrong = next(card for card in self.hand if card.suit == "mouse")
+        with self.assertRaises(ValueError):
+            self.turn.overwork(1, wrong)
+        self.turn.overwork(1, fox)
+        self.assertIn(main.Token("cats", "wood"), self.board.clearings[1].tokens)
+        self.assertIn(fox, self.deck.discard_pile)
+        self.turn.discard_bird_for_action(bird)
+        self.assertIn(bird, self.deck.discard_pile)
+        self.assertEqual(self.turn.actions, 3)
+
+    def test_no_actions_left_prevents_mutation(self):
+        self.turn.actions = 0
+        bird = next(card for card in self.hand if card.suit == "bird")
+        with self.assertRaises(ValueError):
+            self.turn.discard_bird_for_action(bird)
+        with self.assertRaises(ValueError):
+            self.turn.recruit()
+        self.assertIn(bird, self.hand)
+        self.assertEqual(self.board.clearings[5].warriors["cats"], 1)
+
+
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
         deck = main.SharedDeck(random.Random(1))

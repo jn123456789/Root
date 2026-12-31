@@ -6,6 +6,7 @@
 /pkg/
 /vendor/bundle/
 __pycache__/
+.venv/
 /spec/reports/
 /tmp/
 

@@ -55,12 +55,23 @@ before `bundle install`.
 ## Usage
 
 `main.py` is an incomplete Python/Pygame port. It includes initial board,
-movement, scoring, shared-deck, initial battle logic, and parts of cats setup
-and wood production, but the window currently shows an interactive map preview
-only; it is not a playable version of the game. Full battles, card effects,
-and faction turns are not yet implemented.
-Install Pygame with `python3 -m pip install pygame` and run `python3 main.py`
-to view it. The complete playable version below still requires Ruby.
+movement, scoring, shared-deck, initial battle logic, and some cats actions,
+but the window currently shows an interactive map preview only; it is not a
+playable version of the game. Full battles, card effects, and faction turns
+are not yet implemented. The playable version below still requires Ruby.
+
+On Chromebook Linux, Debian, or Ubuntu, install Python and Pygame in a virtual
+environment from the repository directory:
+
+```sh
+sudo apt update
+sudo apt install python3 python3-venv
+python3 -m venv .venv
+.venv/bin/python -m pip install pygame
+.venv/bin/python main.py
+```
+
+Alternatively, if you have `uv` installed, run `uv run --with pygame main.py`.
 
 Run the graphical game with:
 

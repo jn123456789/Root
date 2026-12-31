@@ -404,6 +404,128 @@ class SharedDeck:
         return self.available_dominance.pop(suit)
 
 
+CAT_BUILDING_COSTS = (0, 1, 2, 3, 3, 4)
+CAT_BUILDING_POINTS = {
+    "sawmill": (0, 1, 2, 3, 4, 5),
+    "workshop": (0, 2, 2, 3, 4, 5),
+    "recruiter": (0, 1, 2, 3, 3, 4),
+}
+
+
+class CatDaylight:
+    """Partial cats daylight actions; battles, marching, and crafting are pending."""
+
+    def __init__(self, board, score, deck, hand):
+        self.board = board
+        self.score = score
+        self.deck = deck
+        self.hand = hand
+        self.actions = 3
+        self.recruited = False
+
+    def _require_action(self):
+        if self.actions <= 0:
+            raise ValueError("No daylight actions remain")
+
+    def _buildings(self, kind):
+        return [
+            number for number, state in self.board.clearings.items()
+            for building in state.buildings
+            if building.faction == "cats" and building.kind == kind
+        ]
+
+    def connected_wood(self, number):
+        if number not in self.board.clearings or self.board.clearings[number].ruler() != "cats":
+            raise ValueError("Cats must rule the building clearing")
+        connected = {number}
+        pending = [number]
+        while pending:
+            current = pending.pop()
+            for neighbor in adjacent_clearings(current):
+                if neighbor not in connected and self.board.clearings[neighbor].ruler() == "cats":
+                    connected.add(neighbor)
+                    pending.append(neighbor)
+        return Counter({
+            n: sum(token.faction == "cats" and token.kind == "wood"
+                   for token in self.board.clearings[n].tokens)
+            for n in connected
+        })
+
+    def build(self, number, kind, wood_locations):
+        self._require_action()
+        if kind not in CAT_BUILDINGS:
+            raise ValueError("Unknown cat building")
+        if number not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        clearing = self.board.clearings[number]
+        if clearing.available_slots < 1:
+            raise ValueError("No building slots are available")
+        built = len(self._buildings(kind))
+        if built >= len(CAT_BUILDING_COSTS):
+            raise ValueError("No buildings of this type remain")
+        wood = list(wood_locations)
+        if len(wood) != CAT_BUILDING_COSTS[built]:
+            raise ValueError("Select exactly the required amount of wood")
+        if Counter(wood) - self.connected_wood(number):
+            raise ValueError("Selected wood is not available in connected ruled clearings")
+        for location in wood:
+            tokens = self.board.clearings[location].tokens
+            index = next(i for i, token in enumerate(tokens)
+                         if token.faction == "cats" and token.kind == "wood")
+            tokens.pop(index)
+        clearing.add_building("cats", kind)
+        self.score.gain(CAT_BUILDING_POINTS[kind][built])
+        self.actions -= 1
+
+    def recruit(self, selected=None):
+        self._require_action()
+        if self.recruited:
+            raise ValueError("Recruitment may only be used once per turn")
+        recruiters = self._buildings("recruiter")
+        on_board = sum(state.warriors["cats"] for state in self.board.clearings.values())
+        if on_board > 25:
+            raise ValueError("More cat warriors are on the board than in the supply")
+        count = min(25 - on_board, len(recruiters))
+        if not count:
+            raise ValueError("No warriors can be recruited")
+        if selected is None:
+            if count < len(recruiters):
+                raise ValueError("Choose which recruiters receive warriors")
+            selected = recruiters
+        selected = list(selected)
+        if len(selected) != count or Counter(selected) - Counter(recruiters):
+            raise ValueError("Choose one warrior per available recruiter")
+        for number in selected:
+            self.board.place_warriors(number, "cats", 1)
+        self.recruited = True
+        self.actions -= 1
+
+    def overwork(self, number, card):
+        self._require_action()
+        if number not in self.board.clearings or number not in self._buildings("sawmill"):
+            raise ValueError("Choose a clearing with a sawmill")
+        if card not in self.hand or not card.matches(self.board.clearings[number].clearing.suit):
+            raise ValueError("Choose a matching card from the cats' hand")
+        wood_on_board = sum(
+            token.faction == "cats" and token.kind == "wood"
+            for state in self.board.clearings.values() for token in state.tokens
+        )
+        if wood_on_board >= 8:
+            raise ValueError("No wood tokens remain")
+        self.deck.discard(card)
+        self.hand.remove(card)
+        self.board.clearings[number].add_token("cats", "wood")
+        self.actions -= 1
+
+    def discard_bird_for_action(self, card):
+        self._require_action()
+        if card not in self.hand or card.suit != "bird":
+            raise ValueError("Choose a bird card from the cats' hand")
+        self.deck.discard(card)
+        self.hand.remove(card)
+        self.actions += 1
+
+
 def main():
     try:
         import pygame
