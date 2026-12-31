@@ -1,4 +1,5 @@
 import unittest
+import random
 
 import main
 
@@ -68,6 +69,48 @@ class WoodlandBoardTest(unittest.TestCase):
         self.assertTrue(self.board.meets_dominance("mice", "bird"))
         with self.assertRaises(ValueError):
             self.board.meets_dominance("mice", "cats")
+
+
+class SharedDeckTest(unittest.TestCase):
+    def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
+        deck = main.SharedDeck(random.Random(1))
+        cards = deck.draw(60)
+        self.assertEqual(len(cards), 54)
+        self.assertEqual(len(set(cards)), 54)
+        self.assertIn("Favor of the Mice", [card.name for card in cards])
+        self.assertEqual(deck.draw(), [])
+        self.assertTrue(next(card for card in cards if card.suit == "bird").matches("fox"))
+        self.assertFalse(next(card for card in cards if card.suit == "mouse").matches("fox"))
+
+    def test_discarded_cards_are_recycled_after_draw_pile_is_exhausted(self):
+        deck = main.SharedDeck(random.Random(2))
+        cards = deck.draw(54)
+        regular = [card for card in cards if card.kind != "dominance"][:2]
+        for card in regular:
+            deck.discard(card)
+        self.assertEqual(set(deck.draw(3)), set(regular))
+        self.assertEqual(deck.draw(), [])
+
+    def test_dominance_is_available_separately_and_can_be_reclaimed(self):
+        deck = main.SharedDeck(random.Random(3))
+        cards = deck.draw(54)
+        dominance = next(card for card in cards if card.kind == "dominance")
+        deck.discard(dominance)
+        self.assertEqual(deck.draw(), [])
+        self.assertIs(deck.take_dominance(dominance.suit), dominance)
+        with self.assertRaises(ValueError):
+            deck.take_dominance(dominance.suit)
+
+    def test_invalid_or_duplicate_discard_is_rejected(self):
+        deck = main.SharedDeck(random.Random(4))
+        card = deck.draw()[0]
+        deck.discard(card)
+        with self.assertRaises(ValueError):
+            deck.discard(card)
+        with self.assertRaises(ValueError):
+            deck.discard(main.Card("fox", "Ambush", "ambush"))
+        with self.assertRaises(ValueError):
+            deck.draw(-1)
 
 
 if __name__ == "__main__":

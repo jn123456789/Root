@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
+import random
 
 
 @dataclass(frozen=True)
@@ -153,6 +154,118 @@ class WoodlandBoard:
             state.clearing.suit == suit and state.ruler() == faction
             for state in self.clearings.values()
         ) >= 3
+
+
+@dataclass(frozen=True, eq=False)
+class Card:
+    suit: str
+    name: str
+    kind: str
+    craft: tuple = ()
+    item: str = ""
+    points: int = 0
+
+    def matches(self, suit):
+        return self.suit in (suit, "bird")
+
+
+ITEM_CARDS = (
+    ("bird", "Arms Trader", ("fox", "fox"), "sword", 2),
+    ("bird", "Birdy Bindle", ("mouse",), "satchel", 1),
+    ("bird", "Crossbow", ("fox",), "crossbow", 1),
+    ("bird", "Woodland Runners", ("rabbit",), "boots", 1),
+    ("fox", "Anvil", ("fox",), "hammer", 2),
+    ("fox", "Foxfolk Steel", ("fox", "fox"), "sword", 2),
+    ("fox", "Gently Used Knapsack", ("mouse",), "satchel", 1),
+    ("fox", "Protection Racket", ("rabbit", "rabbit"), "coin", 3),
+    ("fox", "Root Tea", ("mouse",), "tea", 2),
+    ("fox", "Travel Gear", ("rabbit",), "boots", 1),
+    ("mouse", "Crossbow", ("fox",), "crossbow", 1),
+    ("mouse", "Investments", ("rabbit", "rabbit"), "coin", 3),
+    ("mouse", "Mouse-in-a-Sack", ("mouse",), "satchel", 1),
+    ("mouse", "Root Tea", ("mouse",), "tea", 2),
+    ("mouse", "Sword", ("fox", "fox"), "sword", 2),
+    ("mouse", "Travel Gear", ("rabbit",), "boots", 1),
+    ("rabbit", "A Visit to Friends", ("rabbit",), "boots", 1),
+    ("rabbit", "Bake Sale", ("rabbit", "rabbit"), "coin", 3),
+    ("rabbit", "Root Tea", ("mouse",), "tea", 2),
+    ("rabbit", "Smuggler's Trail", ("mouse",), "satchel", 1),
+)
+
+IMPROVEMENT_CARDS = (
+    ("bird", "Armorers", ("fox",), 2),
+    ("bird", "Sappers", ("mouse",), 2),
+    ("mouse", "Scouting Party", ("mouse", "mouse"), 2),
+    ("bird", "Brutal Tactics", ("fox", "fox"), 2),
+    ("rabbit", "Better Burrow Bank", ("rabbit", "rabbit"), 2),
+    ("rabbit", "Command Warren", ("rabbit", "rabbit"), 2),
+    ("rabbit", "Cobbler", ("rabbit", "rabbit"), 2),
+    ("fox", "Tax Collector", ("rabbit", "fox", "mouse"), 3),
+    ("mouse", "Codebreakers", ("mouse",), 2),
+    ("fox", "Stand And Deliver!", ("mouse", "mouse", "mouse"), 2),
+    ("bird", "Royal Claim", ("any", "any", "any", "any"), 1),
+)
+
+
+def starter_cards():
+    cards = [Card(suit, name, "item", craft, item, points)
+             for suit, name, craft, item, points in ITEM_CARDS]
+    cards.extend(Card(suit, f"Favor of the {plural}", "favor", (suit,) * 3)
+                 for suit, plural in (("fox", "Foxes"), ("mouse", "Mice"),
+                                      ("rabbit", "Rabbits")))
+    cards.extend(Card(suit, "Dominance", "dominance")
+                 for suit in ("bird", "fox", "mouse", "rabbit"))
+    cards.extend(Card(suit, "Ambush", "ambush")
+                 for suit in ("bird", "bird", "fox", "mouse", "rabbit"))
+    cards.extend(Card(suit, name, "improvement", craft)
+                 for suit, name, craft, copies in IMPROVEMENT_CARDS
+                 for _ in range(copies))
+    return cards
+
+
+class SharedDeck:
+    def __init__(self, rng=None):
+        self.rng = rng if rng is not None else random.Random()
+        self.draw_pile = starter_cards()
+        self.cards = frozenset(self.draw_pile)
+        self.rng.shuffle(self.draw_pile)
+        self.discard_pile = []
+        self.available_dominance = {}
+
+    def draw(self, count=1):
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("Draw count must be a non-negative integer")
+        drawn = []
+        while len(drawn) < count:
+            if not self.draw_pile:
+                if not self.discard_pile:
+                    break
+                self.draw_pile = self.discard_pile
+                self.discard_pile = []
+                self.rng.shuffle(self.draw_pile)
+            drawn.append(self.draw_pile.pop())
+        return drawn
+
+    def discard(self, card):
+        if not isinstance(card, Card):
+            raise ValueError("Expected a card")
+        if card not in self.cards:
+            raise ValueError("Card does not belong to this deck")
+        if any(existing is card for existing in self.draw_pile + self.discard_pile):
+            raise ValueError("Card is already in the deck")
+        if any(existing is card for existing in self.available_dominance.values()):
+            raise ValueError("Card is already in the dominance pile")
+        if card.kind == "dominance":
+            if card.suit in self.available_dominance:
+                raise ValueError("A dominance card of this suit is already available")
+            self.available_dominance[card.suit] = card
+        else:
+            self.discard_pile.append(card)
+
+    def take_dominance(self, suit):
+        if suit not in self.available_dominance:
+            raise ValueError(f"No {suit} dominance card is available")
+        return self.available_dominance.pop(suit)
 
 
 def main():
