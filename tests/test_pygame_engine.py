@@ -3,6 +3,7 @@ import subprocess
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pygame_game import Engine
 
@@ -61,6 +62,78 @@ class EngineIntegrationTest(unittest.TestCase):
                     self.assertEqual(prompts, 15, f"{faction} stalled")
                 finally:
                     engine.close()
+
+    def test_multiple_humans_take_setup_turns(self):
+        engine = Engine(["cats", "birds"])
+        try:
+            engine.send("advance")
+            deadline = time.monotonic() + 15
+            seen = set()
+            while time.monotonic() < deadline and seen != {"cats", "birds"}:
+                state = engine.receive()
+                if state is None:
+                    time.sleep(0.005)
+                    continue
+                self.assertNotEqual(state["status"], "error", state.get("error"))
+                if state["status"] == "prompt":
+                    seen.add(state["faction"])
+                    self.assertIn(state["faction"], ("cats", "birds"))
+                    self.assertTrue(state["panels"]["hand"])
+                    engine.send("choose", index=0)
+                elif state["status"] == "hand":
+                    engine.send("dismiss")
+                elif state["status"] == "running":
+                    engine.send("advance")
+                else:
+                    self.fail(f"Game ended before both players were prompted: {state['status']}")
+            self.assertEqual(seen, {"cats", "birds"})
+        finally:
+            engine.close()
+
+    def test_all_ai_game_advances_without_private_player(self):
+        engine = Engine([])
+        try:
+            engine.send("advance")
+            deadline = time.monotonic() + 15
+            state = None
+            while time.monotonic() < deadline and state is None:
+                state = engine.receive()
+                if state is None:
+                    time.sleep(0.005)
+            self.assertIsNotNone(state)
+            self.assertEqual(state["status"], "running", state.get("error"))
+            self.assertIsNone(state["faction"])
+            self.assertEqual(state["panels"]["hand"], [])
+        finally:
+            engine.close()
+
+    def test_session_routes_prompts_and_revealed_hands_to_the_right_human(self):
+        self.run_ruby("""
+require 'root_gui/session'
+session = RootGui::Session.new([:cats, :birds])
+cats = session.game.players.fetch_player(:cats)
+birds = session.game.players.fetch_player(:birds)
+session.game.define_singleton_method(:setup) do
+  cats.choose(:test_option, [:yes], required: true)
+  birds.choose(:test_option, [:yes], required: true)
+  cats.be_shown_hand([Root::Cards::Base.new(suit: :fox)])
+end
+session.game.define_singleton_method(:run_game) {}
+def next_event(session)
+  session.advance while session.status == :running
+end
+next_event(session)
+raise 'first prompt owner incorrect' unless session.player == cats
+session.choose(0)
+next_event(session)
+raise 'second prompt owner incorrect' unless session.player == birds
+session.choose(0)
+next_event(session)
+raise 'revealed hand owner incorrect' unless session.status == :hand && session.player == cats
+session.dismiss_hand
+next_event(session)
+raise 'game did not finish' unless session.status == :finished
+""")
 
     def test_engine_regressions(self):
         script = """
@@ -200,3 +273,79 @@ class EngineFailureTest(unittest.TestCase):
             self.assertTrue(state["error"])
         finally:
             engine.close()
+
+
+class PlayerSetupScreenTest(unittest.TestCase):
+    def test_setup_and_handoffs(self):
+        try:
+            import pygame
+        except ImportError:
+            self.skipTest("pygame is required")
+        import pygame_game
+
+        class FakeEngine:
+            instance = None
+
+            def __init__(self, humans):
+                FakeEngine.instance = self
+                self.humans = humans
+                self.pending = False
+                self.result = None
+                self.choices = 0
+
+            def send(self, action, **kwargs):
+                if action == "advance":
+                    self.result = self.snapshot("cats")
+                elif action == "choose":
+                    self.choices += 1
+                    self.result = self.snapshot("birds") if self.choices == 1 else {
+                        "status": "finished", "faction": "birds", "options": [],
+                        "scores": [], "locations": [], "panels": {},
+                    }
+
+            def snapshot(self, faction):
+                return {"status": "prompt", "faction": faction, "prompt": "Choose",
+                        "options": [{"label": "OK", "location": None}],
+                        "scores": [], "locations": [], "panels": {}}
+
+            def receive(self):
+                result, self.result = self.result, None
+                return result
+
+            def close(self):
+                pass
+
+        flips = []
+        original_flip = pygame.display.flip
+
+        def click(x, y):
+            pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(x, y)))
+
+        def flip():
+            original_flip()
+            screen = pygame.display.get_surface()
+            flips.append(screen.get_at((900, 10))[:3])
+            if len(flips) == 1:
+                click(400, 260)  # Enable birds.
+                click(400, 530)  # Start.
+            elif len(flips) in (2, 5):
+                pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
+            elif len(flips) in (3, 6):
+                pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
+            elif len(flips) == 4:
+                # A queued key from the previous player must not skip the next handoff.
+                pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))
+            elif len(flips) == 8:
+                pygame.event.post(pygame.event.Event(pygame.QUIT))
+
+        with mock.patch.dict("os.environ", {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}):
+            with mock.patch.object(pygame_game, "Engine", FakeEngine), \
+                    mock.patch.object(pygame.display, "flip", side_effect=flip):
+                pygame_game.run("cats")
+
+        self.assertEqual(FakeEngine.instance.humans, ["cats", "birds"])
+        self.assertEqual(FakeEngine.instance.choices, 2)
+        self.assertEqual(flips[1], pygame.Color("#182821")[:3])
+        self.assertEqual(flips[2], pygame.Color("#23342c")[:3])
+        self.assertEqual(flips[4], pygame.Color("#182821")[:3])
+        self.assertEqual(flips[5], pygame.Color("#23342c")[:3])
