@@ -136,7 +136,7 @@ class WoodlandBoard:
             raise ValueError(f"Unknown clearing: {number}")
         self.clearings[number].warriors[faction] += count
 
-    def move_warriors(self, faction, source, destination, count):
+    def validate_move(self, faction, source, destination, count):
         if faction not in WARRIOR_FACTIONS:
             raise ValueError(f"Unknown faction: {faction}")
         if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
@@ -151,8 +151,26 @@ class WoodlandBoard:
             raise ValueError("Not enough warriors in the starting clearing")
         if faction not in (start.ruler(), end.ruler()):
             raise ValueError("The faction must rule the starting or destination clearing")
+        return start, end
+
+    def move_warriors(self, faction, source, destination, count, *,
+                      alliance=None, hand=None, outrage_card=None):
+        start, end = self.validate_move(faction, source, destination, count)
+        sympathetic = faction != "mice" and any(
+            token.faction == "mice" and token.kind == "sympathy" for token in end.tokens
+        )
+        if sympathetic:
+            if alliance is None or hand is None:
+                raise ValueError("An Alliance and hand are required to resolve outrage")
+            if alliance.board is not self:
+                raise ValueError("The Alliance must share the board")
+            alliance.validate_outrage(hand, end.clearing.suit, outrage_card)
+        elif outrage_card is not None:
+            raise ValueError("This move does not trigger outrage")
         start.warriors[faction] -= count
         end.warriors[faction] += count
+        if sympathetic:
+            alliance.outrage(hand, end.clearing.suit, outrage_card)
 
     def meets_dominance(self, faction, suit):
         if faction not in WARRIOR_FACTIONS:
@@ -780,14 +798,12 @@ class Eyrie:
         self.board.place_warriors(number, "birds", count)
         self.decree.record_resolution("recruit", suit)
 
-    def move(self, source, destination, count):
+    def move(self, source, destination, count, alliance=None, outrage_card=None):
         suit = self._check_decree_clearing("move", source)
-        if destination not in self.board.clearings:
-            raise ValueError("Unknown clearing")
-        if any(token.faction == "mice" and token.kind == "sympathy"
-               for token in self.board.clearings[destination].tokens):
-            raise NotImplementedError("Alliance outrage on movement is not yet implemented")
-        self.board.move_warriors("birds", source, destination, count)
+        if alliance is not None and alliance.deck is not self.deck:
+            raise ValueError("The Alliance must share the deck")
+        self.board.move_warriors("birds", source, destination, count,
+                                alliance=alliance, hand=self.hand, outrage_card=outrage_card)
         self.decree.record_resolution("move", suit)
 
     def build(self, number):
@@ -872,6 +888,30 @@ class WoodlandAlliance:
             raise ValueError("Choose a card from the Alliance hand")
         self._add_supporter(card)
         self.hand.remove(card)
+
+    def validate_outrage(self, hand, suit, card):
+        if suit not in CLEARING_SUITS:
+            raise ValueError("Unknown clearing suit")
+        matching = [candidate for candidate in hand if candidate.matches(suit)]
+        if matching and card not in matching:
+            raise ValueError("Choose a matching card to give to the Alliance")
+        if not matching and card is not None:
+            raise ValueError("No matching card is available")
+        if card is not None and (card not in self.deck.cards
+                                 or card in self.deck.draw_pile
+                                 or card in self.deck.discard_pile
+                                 or card in self.deck.available_dominance.values()
+                                 or card in self.supporters):
+            raise ValueError("The outrage card is not available in the hand")
+
+    def outrage(self, hand, suit, card=None):
+        self.validate_outrage(hand, suit, card)
+        if card is None:
+            for drawn in self.deck.draw():
+                self._add_supporter(drawn)
+        else:
+            self._add_supporter(card)
+            hand.remove(card)
 
     def sympathetic_clearings(self):
         return [
@@ -1182,13 +1222,17 @@ class CatComputer:
 
 
 class EyrieComputer:
-    """Choose one supported decree action; battle and outrage are not yet integrated."""
+    """Choose one supported decree action; battle is not yet integrated."""
 
-    def __init__(self, game, eyrie):
+    def __init__(self, game, eyrie, alliance=None):
         if game.board is not eyrie.board or game.scores.get("birds") is not eyrie.score:
             raise ValueError("The Eyrie's actions must use the game's board and score")
+        if alliance is not None and (alliance.board is not eyrie.board
+                                     or alliance.deck is not eyrie.deck):
+            raise ValueError("The Alliance must share the board and deck")
         self.game = game
         self.eyrie = eyrie
+        self.alliance = alliance
 
     def step(self):
         self.game._require_turn("birds")
@@ -1226,12 +1270,20 @@ class EyrieComputer:
                         continue
                     if any(token.faction == "mice" and token.kind == "sympathy"
                            for token in target.tokens):
-                        blocked_by_outrage = True
-                        continue
-                    self.game.perform("birds", faction.move, source, destination, 1)
+                        if self.alliance is None:
+                            blocked_by_outrage = True
+                            continue
+                        matching_cards = [card for card in faction.hand
+                                          if card.matches(target.clearing.suit)]
+                        card = min(matching_cards, key=lambda item: item.suit == "bird") \
+                            if matching_cards else None
+                        self.game.perform("birds", faction.move, source, destination, 1,
+                                          self.alliance, card)
+                    else:
+                        self.game.perform("birds", faction.move, source, destination, 1)
                     return f"Moved from clearing {source} to {destination}"
             if blocked_by_outrage:
-                raise NotImplementedError("Alliance outrage on movement is not yet implemented")
+                raise ValueError("An Alliance is required to resolve outrage")
         elif action == "build":
             roosts = sum(piece.faction == "birds" and piece.kind == "roost"
                          for _, state in states for piece in state.buildings)

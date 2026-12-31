@@ -446,6 +446,29 @@ class WoodlandAllianceTest(unittest.TestCase):
         self.alliance.spread_sympathy(9, [mouse, bird])
         self.assertEqual(len(self.alliance.supporters), 0)
 
+    def test_cat_movement_requires_outrage_and_honors_supporter_limit(self):
+        state = self.board.clearings[5]
+        state.add_token("mice", "sympathy")
+        for _ in range(5):
+            self.mobilize_suit("fox")
+        bird = next(card for card in self.hand if card.suit == "bird")
+        with self.assertRaises(ValueError):
+            self.board.move_warriors("cats", 1, 5, 1)
+        self.board.move_warriors("cats", 1, 5, 1, alliance=self.alliance,
+                                 hand=self.hand, outrage_card=bird)
+        self.assertNotIn(bird, self.hand)
+        self.assertEqual(len(self.alliance.supporters), 5)
+        self.assertTrue(bird in self.deck.discard_pile
+                        or bird in self.deck.available_dominance.values())
+        self.assertEqual(state.warriors["cats"], 2)
+
+    def test_alliance_move_into_sympathy_does_not_trigger_outrage(self):
+        self.board.place_warriors(5, "mice", 3)
+        self.board.clearings[1].add_token("mice", "sympathy")
+        self.board.move_warriors("mice", 5, 1, 1)
+        self.assertEqual(self.board.clearings[1].warriors["mice"], 1)
+        self.assertEqual(self.alliance.supporters, [])
+
     def test_supporter_limit_and_mobilize_with_a_base(self):
         cards = [self.mobilize_suit("fox") for _ in range(5)]
         overflow = self.mobilize_suit("fox")
@@ -807,10 +830,74 @@ class EyrieComputerTest(unittest.TestCase):
     def test_decree_movement_rejects_outrage_without_mutation(self):
         self.eyrie.recruit(3)
         self.board.clearings[6].add_token("mice", "sympathy")
-        with self.assertRaises(NotImplementedError):
+        with self.assertRaises(ValueError):
             self.eyrie.move(3, 6, 1)
         self.assertEqual(self.board.clearings[3].warriors["birds"], 7)
         self.assertEqual(self.eyrie.decree.suits_needed("move"), ["bird"])
+
+    def test_move_pays_matching_card_to_alliance(self):
+        cards = self.deck.draw(54)
+        fox = next(card for card in cards if card.suit == "fox")
+        mouse = next(card for card in cards if card.suit == "mouse")
+        self.eyrie.hand.extend([fox, mouse])
+        self.eyrie.add_to_decree("battle", mouse)
+        self.eyrie.recruit(3)
+        self.board.clearings[6].add_token("mice", "sympathy")
+        alliance = main.WoodlandAlliance(self.board, main.FactionScore(), self.deck, [])
+        with self.assertRaises(ValueError):
+            self.eyrie.move(3, 6, 1, alliance)
+        self.assertIn(fox, self.eyrie.hand)
+        self.assertEqual(self.board.clearings[3].warriors["birds"], 7)
+        self.eyrie.move(3, 6, 1, alliance, fox)
+        self.assertIn(fox, alliance.supporters)
+        self.assertNotIn(fox, self.eyrie.hand)
+        self.assertEqual(self.board.clearings[6].warriors["birds"], 1)
+        self.assertEqual(self.eyrie.decree.next_action(), "battle")
+
+    def test_move_without_matching_card_draws_supporter(self):
+        self.eyrie.recruit(3)
+        self.board.clearings[6].add_token("mice", "sympathy")
+        alliance = main.WoodlandAlliance(self.board, main.FactionScore(), self.deck, [])
+        self.eyrie.move(3, 6, 1, alliance)
+        self.assertEqual(len(alliance.supporters), 1)
+        self.assertEqual(len(self.deck.draw_pile), 53)
+
+    def test_invalid_move_does_not_transfer_outrage_payment(self):
+        cards = self.deck.draw(54)
+        fox = next(card for card in cards if card.suit == "fox")
+        mouse = next(card for card in cards if card.suit == "mouse")
+        self.eyrie.hand.extend([fox, mouse])
+        self.eyrie.add_to_decree("battle", mouse)
+        self.eyrie.recruit(3)
+        self.board.clearings[6].add_token("mice", "sympathy")
+        alliance = main.WoodlandAlliance(self.board, main.FactionScore(), self.deck, [])
+        with self.assertRaises(ValueError):
+            self.eyrie.move(3, 6, 99, alliance, fox)
+        self.assertIn(fox, self.eyrie.hand)
+        self.assertEqual(alliance.supporters, [])
+
+    def test_ai_can_move_into_sympathy_with_alliance(self):
+        self.board.clearings[6].add_token("mice", "sympathy")
+        alliance = main.WoodlandAlliance(self.board, main.FactionScore(), self.deck, [])
+        ai = main.EyrieComputer(self.game, self.eyrie, alliance)
+        ai.step()
+        self.assertEqual(ai.step(), "Moved from clearing 3 to 6")
+        self.assertEqual(len(alliance.supporters), 1)
+
+    def test_ai_prefers_matching_suit_over_bird_for_outrage(self):
+        cards = self.deck.draw(54)
+        fox = next(card for card in cards if card.suit == "fox")
+        bird = next(card for card in cards if card.suit == "bird")
+        mouse = next(card for card in cards if card.suit == "mouse")
+        self.eyrie.hand.extend([fox, bird, mouse])
+        self.eyrie.add_to_decree("battle", mouse)
+        self.board.clearings[6].add_token("mice", "sympathy")
+        alliance = main.WoodlandAlliance(self.board, main.FactionScore(), self.deck, [])
+        ai = main.EyrieComputer(self.game, self.eyrie, alliance)
+        ai.step()
+        ai.step()
+        self.assertIn(fox, alliance.supporters)
+        self.assertIn(bird, self.eyrie.hand)
 
     def test_ai_surfaces_unimplemented_battle(self):
         card = self.deck.draw()[0]
