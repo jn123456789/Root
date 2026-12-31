@@ -595,6 +595,68 @@ class TurnLoopTest(unittest.TestCase):
                                        "birds": self.scores["cats"]}, ("cats", "birds"))
 
 
+class CatComputerTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        main.setup_cats(self.board, 1, {
+            "sawmill": 1, "recruiter": 5, "workshop": 9,
+        })
+        self.score = main.FactionScore()
+        self.deck = main.SharedDeck(random.Random(11))
+        self.hand = self.deck.draw(54)
+        self.turn = main.CatDaylight(self.board, self.score, self.deck, self.hand)
+        self.game = main.TurnLoop(self.board, {"cats": self.score}, ["cats"])
+        self.game.finish_phase("cats")
+        self.ai = main.CatComputer(self.game, self.turn)
+
+    def test_builds_then_recruits_using_available_actions(self):
+        main.produce_cat_wood(self.board)
+        self.assertIn("Built workshop", self.ai.step())
+        self.assertEqual(self.score.points, 2)
+        self.assertEqual(self.ai.step(), "Recruited cat warriors")
+        self.assertEqual(self.board.clearings[5].warriors["cats"], 2)
+        self.assertEqual(self.turn.actions, 1)
+
+    def test_overworks_with_matching_nonbird_card(self):
+        self.turn.recruited = True
+        self.assertIn("Overworked", self.ai.step())
+        self.assertEqual(self.turn.actions, 2)
+        self.assertEqual(self.board.clearings[1].tokens.count(main.Token("cats", "wood")), 1)
+        self.assertTrue(any(card.suit == "fox" for card in self.deck.discard_pile)
+                        or "fox" in self.deck.available_dominance)
+
+    def test_recruits_when_supply_short(self):
+        self.board.clearings[9].add_building("cats", "recruiter")
+        self.board.place_warriors(1, "cats", 13)
+        self.assertEqual(self.ai.step(), "Recruited cat warriors")
+        self.assertEqual(sum(state.warriors["cats"] for state in self.board.clearings.values()), 25)
+        self.assertEqual(self.board.clearings[5].warriors["cats"], 2)
+
+    def test_no_implemented_action_does_not_finish_the_phase(self):
+        self.turn.recruited = True
+        self.hand.clear()
+        self.assertIsNone(self.ai.step())
+        self.assertEqual(self.game.phase, "daylight")
+        self.assertEqual(self.turn.actions, 3)
+
+    def test_point_victory_stops_further_actions(self):
+        main.produce_cat_wood(self.board)
+        self.score.gain(28)
+        self.ai.step()
+        self.assertEqual((self.game.winner, self.game.win_type), ("cats", "points"))
+        with self.assertRaises(ValueError):
+            self.ai.step()
+
+    def test_requires_matching_game_and_daylight_phase(self):
+        self.game.finish_phase("cats")
+        with self.assertRaises(ValueError):
+            self.ai.step()
+        with self.assertRaises(ValueError):
+            main.CatComputer(self.game, main.CatDaylight(
+                self.board, main.FactionScore(), self.deck, self.hand
+            ))
+
+
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
         deck = main.SharedDeck(random.Random(1))

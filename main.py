@@ -987,6 +987,68 @@ class TurnLoop:
             self._check_dominance()
 
 
+class CatComputer:
+    """Choose one implemented cats daylight action; this is not a full-turn AI."""
+
+    def __init__(self, game, daylight):
+        if game.board is not daylight.board or game.scores.get("cats") is not daylight.score:
+            raise ValueError("The cats' actions must use the game's board and score")
+        self.game = game
+        self.daylight = daylight
+
+    def step(self):
+        self.game._require_turn("cats")
+        if self.game.phase != "daylight":
+            raise ValueError("Cats AI can only act during daylight")
+        turn = self.daylight
+        if turn.actions <= 0:
+            return None
+
+        candidates = []
+        for number, clearing in sorted(turn.board.clearings.items()):
+            if clearing.ruler() != "cats" or clearing.available_slots < 1:
+                continue
+            available = list(turn.connected_wood(number).elements())
+            for kind in CAT_BUILDINGS:
+                built = len(turn._buildings(kind))
+                if built >= len(CAT_BUILDING_COSTS):
+                    continue
+                cost = CAT_BUILDING_COSTS[built]
+                if len(available) >= cost:
+                    candidates.append((CAT_BUILDING_POINTS[kind][built], number, kind,
+                                       sorted(available)[:cost]))
+        if candidates:
+            _, number, kind, wood = max(candidates, key=lambda candidate: candidate[0])
+            self.game.perform("cats", turn.build, number, kind, wood)
+            return f"Built {kind} in clearing {number}"
+
+        recruiters = turn._buildings("recruiter")
+        on_board = sum(state.warriors["cats"] for state in turn.board.clearings.values())
+        if on_board > 25:
+            raise ValueError("More cat warriors are on the board than in the supply")
+        count = min(25 - on_board, len(recruiters))
+        if not turn.recruited and count:
+            selected = sorted(recruiters)[:count]
+            self.game.perform("cats", turn.recruit, selected)
+            return "Recruited cat warriors"
+
+        wood_count = sum(
+            token.faction == "cats" and token.kind == "wood"
+            for clearing in turn.board.clearings.values() for token in clearing.tokens
+        )
+        if wood_count > 8:
+            raise ValueError("More wood tokens are on the board than in the supply")
+        if wood_count < 8:
+            for number in sorted(turn._buildings("sawmill")):
+                suit = turn.board.clearings[number].clearing.suit
+                cards = [card for card in turn.hand if card.matches(suit)]
+                if cards:
+                    card = min(cards, key=lambda item: item.suit == "bird")
+                    self.game.perform("cats", turn.overwork, number, card)
+                    return f"Overworked sawmill in clearing {number}"
+        return None
+
+
 def main():
     try:
         import pygame
