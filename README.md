@@ -34,22 +34,51 @@ A commit never went below 99% code coverage. Or you know, rarely did. Don't hold
 
 ## Installation
 
-You'll need Ruby 3.1 or newer, Bundler, and a graphical desktop. On Debian,
+For the original Gosu interface, you'll need Ruby 2.7.8 (selected by
+`.ruby-version` if you use rbenv), Bundler, and a graphical desktop. On Debian,
 Ubuntu, or the Linux environment on a Chromebook, install the Gosu build
 dependencies and project gems:
 
 ```sh
 sudo apt update
-sudo apt install build-essential ruby ruby-dev libsdl2-dev libgl1-mesa-dev libgmp-dev libfontconfig1-dev
-gem install bundler
+sudo apt install build-essential libsdl2-dev libgl1-mesa-dev libgmp-dev libfontconfig1-dev
+bundle config set --local path vendor/bundle
+bundle config set --local without development
 bundle install
 ```
 
 Run these commands from the cloned repository. On other platforms, see the
-[Gosu installation guide](https://github.com/gosu/gosu/wiki).
+[Gosu installation guide](https://github.com/gosu/gosu/wiki). To install the
+development and test tools as well, run `bundle config unset --local without`
+before `bundle install`.
 
 
 ## Usage
+
+The pygame interface runs the existing Ruby rules engine as a local subprocess.
+Python renders the board and sends choices to the engine; it does not use the
+experimental, incomplete Python rules in `main.py`. Ruby and its `rainbow` and
+`terminal-table` gems are therefore required alongside Python and pygame.
+
+On Chromebook Linux, Debian, or Ubuntu, install Python and Pygame in a virtual
+environment from the repository directory:
+
+```sh
+sudo apt update
+sudo apt install python3 python3-venv ruby
+gem install --user-install rainbow -v 3.0.0
+gem install --user-install terminal-table -v 1.8.0
+python3 -m venv .venv
+.venv/bin/python -m pip install pygame
+.venv/bin/python main.py cats
+```
+
+Alternatively, if you have `uv` installed, run `uv run --with pygame main.py`.
+Replace `cats` with `birds`, `mice`, or `racoon`; the default is `racoon`.
+Choose options with the mouse or the arrow keys and Enter. Click a highlighted
+clearing to select it, or another location for details. Use the mouse wheel to
+scroll. Press `I`, `H`, `L`, `D`, or `Q` to view faction boards, your hand,
+history, the discard pile, or quests. Escape closes a panel or exits.
 
 Run the graphical game with:
 

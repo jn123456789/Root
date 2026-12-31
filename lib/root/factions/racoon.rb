@@ -239,7 +239,9 @@ module Root
       # HACKY OH WELL LOL
       def move_with_allies(ally)
         other_fac = players.fetch_player(ally).faction
-        opts = other_fac.clearing_move_options(current_location)
+        opts = other_fac.clearing_move_options(current_location).select do |destination|
+          can_move_to?(current_location, destination)
+        end
 
         player.choose(:f_move_to_options, opts) do |to|
           avail = current_location.meeples_of_type(other_fac.faction_symbol)
