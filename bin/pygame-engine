@@ -84,13 +84,13 @@ def snapshot(session)
   end
   {
     status: session.status, error: session.error&.message, prompt: prompt,
-    faction: session.player.faction_symbol,
+    faction: session.player&.faction_symbol,
     options: options.map { |option| { label: option_label(option),
                                     location: option.is_a?(Root::Grid::Clearing) ? option.priority : nil } },
     locations: game.board.all_clearings.values.map { |node| location(node) },
     scores: game.players.map { |player| { faction: player.faction_symbol, points: player.victory_points } },
     panels: {
-      info: faction_lines(session), hand: card_lines(session.player.faction.hand),
+      info: faction_lines(session), hand: session.player ? card_lines(session.player.faction.hand) : [],
       discard: card_lines(game.deck.discard), quests: card_lines(game.active_quests),
       history: history.empty? ? ['No events yet.'] : history,
       revealed: session.status == :hand ? card_lines(session.shown_hand) : []
@@ -99,8 +99,10 @@ def snapshot(session)
 end
 
 begin
-  faction = (ARGV[0] || 'racoon').to_sym
-  session = RootGui::Session.new(faction)
+  config = JSON.parse(ARGV.fetch(0, '["racoon"]'))
+  raise ArgumentError, 'Expected a list of human factions' unless config.is_a?(Array) && config.all? { |f| f.is_a?(String) }
+
+  session = RootGui::Session.new(config.map(&:to_sym))
   STDIN.each_line do |line|
     command = JSON.parse(line)
     case command.fetch('action')

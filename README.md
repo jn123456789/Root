@@ -74,7 +74,13 @@ python3 -m venv .venv
 ```
 
 Alternatively, if you have `uv` installed, run `uv run --with pygame main.py`.
-Replace `cats` with `birds`, `mice`, or `racoon`; the default is `racoon`.
+The home screen lets you set each faction to Human or AI, including an
+all-AI game. Click a faction or use the arrow keys and Enter to toggle it,
+then choose Start game. When control passes between human players, a handoff
+screen hides private information until the next player is ready. An optional
+argument (`cats`, `birds`, `mice`, or `racoon`) changes the initially selected
+human faction; the default is `racoon`.
+
 Choose options with the mouse or the arrow keys and Enter. Click a highlighted
 clearing to select it, or another location for details. Use the mouse wheel to
 scroll. Press `I`, `H`, `L`, `D`, or `Q` to view faction boards, your hand,

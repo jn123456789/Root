@@ -11,13 +11,16 @@ from main import FOREST_POSITIONS, PATHS, POSITIONS
 
 
 ROOT = Path(__file__).resolve().parent
+FACTIONS = ("cats", "birds", "mice", "racoon")
 
 
 class Engine:
-    def __init__(self, faction):
+    def __init__(self, humans):
+        if isinstance(humans, str):
+            humans = [humans]
         try:
             self.process = subprocess.Popen(
-                ["ruby", str(ROOT / "bin" / "pygame-engine"), faction],
+                ["ruby", str(ROOT / "bin" / "pygame-engine"), json.dumps(humans)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 text=True, encoding="utf-8", bufsize=1,
             )
@@ -73,7 +76,62 @@ class Engine:
         self.process.stdout.close()
 
 
-def run(faction):
+def setup_screen(pygame, screen, default_faction):
+    font = pygame.font.Font(None, 32)
+    title = pygame.font.Font(None, 52)
+    small = pygame.font.Font(None, 24)
+    humans = {faction: faction == default_faction for faction in FACTIONS}
+    selected = 0
+    clock = pygame.time.Clock()
+    row_rects = [pygame.Rect(320, 175 + index * 75, 500, 60) for index in range(4)]
+    start = pygame.Rect(320, 500, 500, 60)
+
+    def toggle(index):
+        faction = FACTIONS[index]
+        humans[faction] = not humans[faction]
+
+    while True:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return None
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    return None
+                if event.key == pygame.K_UP:
+                    selected = (selected - 1) % 5
+                elif event.key == pygame.K_DOWN:
+                    selected = (selected + 1) % 5
+                elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    if selected == 4:
+                        return [faction for faction in FACTIONS if humans[faction]]
+                    toggle(selected)
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                for index, rect in enumerate(row_rects):
+                    if rect.collidepoint(event.pos):
+                        selected = index
+                        toggle(index)
+                        break
+                if start.collidepoint(event.pos):
+                    return [faction for faction in FACTIONS if humans[faction]]
+
+        screen.fill("#182821")
+        screen.blit(title.render("ROOT", True, "#edc975"), (320, 55))
+        screen.blit(font.render("Choose players", True, "#f1eee1"), (320, 115))
+        for index, faction in enumerate(FACTIONS):
+            rect = row_rects[index]
+            pygame.draw.rect(screen, "#546e50" if selected == index else "#334c3c", rect)
+            screen.blit(font.render(faction.capitalize(), True, "#f1eee1"), (rect.x + 18, rect.y + 17))
+            label = "Human" if humans[faction] else "AI"
+            screen.blit(font.render(label, True, "#edc975"), (rect.right - 125, rect.y + 17))
+        pygame.draw.rect(screen, "#546e50" if selected == 4 else "#334c3c", start)
+        screen.blit(font.render("Start game", True, "#f1eee1"), (start.x + 18, start.y + 17))
+        screen.blit(small.render("Click or use Up/Down and Enter to toggle. All-AI games are supported.",
+                                 True, "#b6c8b7"), (320, 590))
+        pygame.display.flip()
+        clock.tick(30)
+
+
+def run(faction="racoon"):
     try:
         import pygame
     except ImportError as error:
@@ -83,16 +141,21 @@ def run(faction):
     engine = None
     try:
         screen = pygame.display.set_mode((1140, 720))
-        pygame.display.set_caption(f"Root - {faction.capitalize()}")
+        pygame.display.set_caption("Root")
         font = pygame.font.Font(None, 24)
         small = pygame.font.Font(None, 20)
         title = pygame.font.Font(None, 32)
         clock = pygame.time.Clock()
-        engine = Engine(faction)
+        humans = setup_screen(pygame, screen, faction)
+        if humans is None:
+            return
+        engine = Engine(humans)
         engine.send("advance")
         state = {"status": "running", "locations": [], "scores": [], "options": [], "panels": {}}
         selected = scroll = modal_scroll = 0
         modal = None
+        handoff = None
+        viewer = None
         rows = []
         colors = {"fox": "#c46a49", "mouse": "#dcb86c", "rabbit": "#d9cedd"}
 
@@ -119,16 +182,29 @@ def run(faction):
 
         running = True
         while running:
+            handoff_started = False
             update = engine.receive()
             if update is not None:
                 state = update
                 selected = scroll = 0
+                if state["status"] in ("prompt", "hand") and state.get("faction") != viewer:
+                    viewer = state["faction"]
+                    handoff = viewer if len(humans) > 1 else None
+                    handoff_started = bool(handoff)
+                    modal = None
                 if state["status"] == "hand":
                     modal = "revealed"
                     modal_scroll = 0
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
+                elif handoff:
+                    if not handoff_started and ((event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_SPACE))
+                            or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1)):
+                        handoff = None
+                    elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                        running = False
+                    continue
                 elif event.type == pygame.KEYDOWN:
                     if modal:
                         if event.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE):
@@ -219,7 +295,7 @@ def run(faction):
             text("I: faction boards  H: hand  L: history  D: discard  Q: quests", 24, 676, "#b6c8b7", small)
             text("Up/Down and Enter to choose. Mouse wheel scrolls. Esc exits.", 24, 697, "#b6c8b7", small)
             pygame.draw.rect(screen, "#23342c", (740, 0, 400, 720))
-            text(faction.capitalize(), 758, 18, "#edc975", title)
+            text((state.get("faction") or "AI game").capitalize(), 758, 18, "#edc975", title)
             text("    ".join(f"{s['faction'][0].upper()}: {s['points']}" for s in state.get("scores", [])),
                  758, 52, "#b6c8b7", small)
             status = state["status"]
@@ -268,6 +344,10 @@ def run(faction):
                     text(line, 58, 105 + i * 20)
                 screen.set_clip(None)
                 text("Up/Down or mouse wheel: scroll    Enter / Esc: close", 58, 665)
+            if handoff:
+                screen.fill("#182821")
+                text("Pass the device", 410, 260, "#edc975", title)
+                text(f"{handoff.capitalize()} player: press Enter or click when ready.", 350, 315)
             pygame.display.flip()
             clock.tick(30)
     finally:
@@ -278,7 +358,7 @@ def run(faction):
 
 def main():
     parser = argparse.ArgumentParser(description="Play Root using the pygame interface")
-    parser.add_argument("faction", nargs="?", choices=("cats", "birds", "mice", "racoon"),
+    parser.add_argument("faction", nargs="?", choices=FACTIONS,
                         default="racoon")
     args = parser.parse_args()
     run(args.faction)

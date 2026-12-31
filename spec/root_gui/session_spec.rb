@@ -11,7 +11,7 @@ RSpec.describe RootGui::Session do
         display.pick_option(:test_option, %i[first second], player: nil, game: nil, info: {})
       end
 
-      expect(fiber.resume).to eq([:prompt, :test_option, %i[first second], {}])
+      expect(fiber.resume).to eq([:prompt, :test_option, %i[first second], {}, nil])
       expect(fiber.resume(1)).to eq(1)
     end
   end
