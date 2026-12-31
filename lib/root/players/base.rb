@@ -23,7 +23,7 @@ module Root
 
       attr_reader :name, :faction, :display
       attr_accessor :game
-      attr_writer :board, :deck, :players
+      attr_writer :board, :deck, :players, :display
 
       def initialize(name:, faction:)
         @name = name

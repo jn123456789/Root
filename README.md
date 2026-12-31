@@ -34,16 +34,38 @@ A commit never went below 99% code coverage. Or you know, rarely did. Don't hold
 
 ## Installation
 
-Git clone the repo, go into the repo. You'll need Ruby.
+You'll need Ruby 3.1 or newer, Bundler, and a graphical desktop. On Debian,
+Ubuntu, or the Linux environment on a Chromebook, install the Gosu build
+dependencies and project gems:
 
-For people who looked at this repo earlier, master has been reverted so this should just work as is, you don't need to clone a specific branch.
+```sh
+sudo apt update
+sudo apt install build-essential ruby ruby-dev libsdl2-dev libgl1-mesa-dev libgmp-dev libfontconfig1-dev
+gem install bundler
+bundle install
+```
+
+Run these commands from the cloned repository. On other platforms, see the
+[Gosu installation guide](https://github.com/gosu/gosu/wiki).
 
 
 ## Usage
 
-Run `./bin/play FACTION_CODE`
+Run the graphical game with:
 
-Where the FACTION_CODE is `cats`, `birds`, `mice`, or `racooon`.
+```sh
+bundle exec ruby bin/play-gui cats
+```
+
+Replace `cats` with `birds`, `mice`, or `racoon` to play that faction; omitting
+the faction defaults to `racoon`. Click a choice in the right-hand panel, or
+use the arrow keys and Enter. Use the mouse wheel to scroll long lists. Click
+a clearing or forest for its details. Press `I` for faction boards, `H` for
+your hand, `L` for history, `D` for the discard pile, and `Q` for active
+quests. Escape closes a panel or exits the game.
+
+The original terminal interface is still available with
+`bundle exec ruby bin/play cats`.
 
 ## Contact Me
 

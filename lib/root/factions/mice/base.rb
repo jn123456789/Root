@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require_relative 'miceable'
+require_relative '../../pieces/building'
+
 module Root
   module Factions
     module Mice
