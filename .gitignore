@@ -5,6 +5,7 @@
 /doc/
 /pkg/
 /vendor/bundle/
+__pycache__/
 /spec/reports/
 /tmp/
 

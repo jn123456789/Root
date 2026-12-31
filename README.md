@@ -54,6 +54,11 @@ before `bundle install`.
 
 ## Usage
 
+`main.py` is an incomplete Python/Pygame port. It currently shows an
+interactive map preview only; it is not a playable version of the game.
+Install Pygame with `python3 -m pip install pygame` and run `python3 main.py`
+to view it. The complete playable version below still requires Ruby.
+
 Run the graphical game with:
 
 ```sh
