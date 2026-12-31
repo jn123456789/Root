@@ -34,9 +34,10 @@ A commit never went below 99% code coverage. Or you know, rarely did. Don't hold
 
 ## Installation
 
-You'll need Ruby 2.7.8 (selected by `.ruby-version` if you use rbenv),
-Bundler, and a graphical desktop. On Debian, Ubuntu, or the Linux environment
-on a Chromebook, install the Gosu build dependencies and project gems:
+For the original Gosu interface, you'll need Ruby 2.7.8 (selected by
+`.ruby-version` if you use rbenv), Bundler, and a graphical desktop. On Debian,
+Ubuntu, or the Linux environment on a Chromebook, install the Gosu build
+dependencies and project gems:
 
 ```sh
 sudo apt update
@@ -54,29 +55,30 @@ before `bundle install`.
 
 ## Usage
 
-`main.py` is an incomplete Python/Pygame port. It includes initial board,
-movement, scoring, shared-deck, item and improvement crafting, initial battle
-logic, some cats actions, parts of the Eyrie decree, some Woodland Alliance actions, and a turn-phase
-coordinator. The coordinator requires callers to enforce faction-specific
-phase rules and is not connected to the window. Partial cats and Eyrie AI can
-choose some implemented actions, but cannot play complete turns. The window
-currently shows an interactive map preview only; it is not a playable version
-of the game. Full battles, improvement and favor effects, faction turns, and
-the remaining AI are not yet implemented.
-The playable version below still requires Ruby.
+The pygame interface runs the existing Ruby rules engine as a local subprocess.
+Python renders the board and sends choices to the engine; it does not use the
+experimental, incomplete Python rules in `main.py`. Ruby and its `rainbow` and
+`terminal-table` gems are therefore required alongside Python and pygame.
 
 On Chromebook Linux, Debian, or Ubuntu, install Python and Pygame in a virtual
 environment from the repository directory:
 
 ```sh
 sudo apt update
-sudo apt install python3 python3-venv
+sudo apt install python3 python3-venv ruby
+gem install --user-install rainbow -v 3.0.0
+gem install --user-install terminal-table -v 1.8.0
 python3 -m venv .venv
 .venv/bin/python -m pip install pygame
-.venv/bin/python main.py
+.venv/bin/python main.py cats
 ```
 
 Alternatively, if you have `uv` installed, run `uv run --with pygame main.py`.
+Replace `cats` with `birds`, `mice`, or `racoon`; the default is `racoon`.
+Choose options with the mouse or the arrow keys and Enter. Click a highlighted
+clearing to select it, or another location for details. Use the mouse wheel to
+scroll. Press `I`, `H`, `L`, `D`, or `Q` to view faction boards, your hand,
+history, the discard pile, or quests. Escape closes a panel or exits.
 
 Run the graphical game with:
 

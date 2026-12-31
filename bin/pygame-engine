@@ -1,0 +1,126 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'json'
+$LOAD_PATH.unshift(File.expand_path('../lib', __dir__))
+require 'root'
+require 'root_gui/session'
+
+# Keep the protocol separate from any output produced by the engine.
+protocol = STDOUT
+$stdout = STDERR
+
+def card_lines(cards)
+  return ['None'] if cards.empty?
+
+  cards.flat_map do |card|
+    lines = [card.inspect]
+    if card.respond_to?(:craft)
+      lines << "Craft: #{card.craft.join(', ')}" unless card.craft.empty?
+      lines << "Phase: #{card.phase}" unless card.phase.strip.empty?
+      lines << card.body unless card.body.strip.empty?
+    end
+    lines << ''
+  end
+end
+
+def option_label(option)
+  if option == :none
+    'Cancel / none'
+  elsif option.is_a?(Root::Grid::Clearing)
+    "#{option.forest? ? 'Forest' : 'Clearing'} #{option.priority} (#{option.suit})"
+  elsif option.is_a?(Symbol)
+    option.to_s.tr('_', ' ').capitalize
+  else
+    option.inspect.to_s.gsub(/\s+/, ' ')
+  end
+end
+
+def location(node)
+  pieces = {}
+  { warriors: node.meeples, buildings: node.buildings, tokens: node.tokens }.each do |label, collection|
+    pieces[label] = collection.map do |piece|
+      { faction: piece.respond_to?(:faction) ? piece.faction : nil,
+        type: label == :warriors ? 'warrior' : piece.type }
+    end
+  end
+  {
+    id: node.priority, suit: node.suit, forest: node.forest?,
+    adjacent: node.all_adjacents.map(&:priority),
+    slots: node.clearing? ? node.available_slots : nil,
+    ruler: node.clearing? ? node.ruled_by : nil, pieces: pieces
+  }
+end
+
+def faction_lines(session)
+  lines = session.game.players.flat_map do |player|
+    result = ["#{player.faction_symbol.to_s.upcase} - #{player.victory_points} VP"]
+    player.faction.special_info(player == session.player).each_value do |table|
+      result.concat(table[:title].to_s.split("\n")) if table[:title]
+      result << table[:headings].join(' | ') if table[:headings]
+      table[:rows].each { |row| result << Array(row).join(' | ') }
+    end
+    unless player.faction.improvements.empty?
+      result << 'Improvements:'
+      result.concat(player.faction.improvements.map(&:inspect))
+    end
+    result << ''
+    result
+  end
+  lines << "Craftable items remaining: #{session.game.board.items.join(', ')}"
+  lines << "Dominance: #{session.game.dominance.map { |suit, value| "#{suit}: #{value[:status]}" }.join(', ')}"
+  lines
+end
+
+def snapshot(session)
+  game = session.game
+  options = session.status == :prompt ? session.options : []
+  prompt = if session.status == :prompt
+             Root::Display::Messages::LIST.fetch(session.key).fetch(:prompt) % session.info.values
+           end
+  history = game.history.map do |entry|
+    message = Root::Display::Messages::LIST.fetch(entry[:key]).fetch(:history) % entry[:opts].values
+    "#{entry[:player]}  #{message}"
+  end
+  {
+    status: session.status, error: session.error&.message, prompt: prompt,
+    faction: session.player.faction_symbol,
+    options: options.map { |option| { label: option_label(option),
+                                    location: option.is_a?(Root::Grid::Clearing) ? option.priority : nil } },
+    locations: game.board.all_clearings.values.map { |node| location(node) },
+    scores: game.players.map { |player| { faction: player.faction_symbol, points: player.victory_points } },
+    panels: {
+      info: faction_lines(session), hand: card_lines(session.player.faction.hand),
+      discard: card_lines(game.deck.discard), quests: card_lines(game.active_quests),
+      history: history.empty? ? ['No events yet.'] : history,
+      revealed: session.status == :hand ? card_lines(session.shown_hand) : []
+    }
+  }
+end
+
+begin
+  faction = (ARGV[0] || 'racoon').to_sym
+  session = RootGui::Session.new(faction)
+  STDIN.each_line do |line|
+    command = JSON.parse(line)
+    case command.fetch('action')
+    when 'advance'
+      session.advance
+    when 'choose'
+      raise ArgumentError, 'Invalid choice' unless session.choose(command.fetch('index'))
+    when 'dismiss'
+      raise ArgumentError, 'No revealed hand to dismiss' unless session.status == :hand
+
+      session.dismiss_hand
+    else
+      raise ArgumentError, 'Unknown command'
+    end
+    protocol.puts(JSON.generate(snapshot(session)))
+    protocol.flush
+  end
+rescue StandardError => e
+  protocol.puts(JSON.generate(status: 'error', error: e.message))
+  protocol.flush
+  warn e.full_message
+  exit 1
+end

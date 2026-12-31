@@ -504,7 +504,7 @@ module Root
           pieces << players.fetch_player(sym).faction.take_big_damage(clearing)
         end
 
-        pieces.flatten.each do |piece|
+        pieces.flatten.compact.each do |piece|
           type = piece.piece_type
           gain_vps(1) if %i[building token].include?(type)
         end
