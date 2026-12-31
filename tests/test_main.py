@@ -37,6 +37,8 @@ class WoodlandBoardTest(unittest.TestCase):
     def test_rule_counts_warriors_and_buildings_and_birds_win_ties(self):
         clearing = self.board.clearings[5]
         clearing.add_building("cats", "workshop")
+        clearing.add_token("birds", "wood")
+        self.assertEqual(clearing.ruler(), "cats")
         self.board.place_warriors(5, "mice", 1)
         self.assertIsNone(clearing.ruler())
         self.board.place_warriors(5, "birds", 1)
@@ -69,6 +71,125 @@ class WoodlandBoardTest(unittest.TestCase):
         self.assertTrue(self.board.meets_dominance("mice", "bird"))
         with self.assertRaises(ValueError):
             self.board.meets_dominance("mice", "cats")
+
+
+class CatsSetupTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+
+    def test_setup_places_keep_buildings_and_warriors(self):
+        main.setup_cats(self.board, 1, {
+            "sawmill": 1, "recruiter": 5, "workshop": 9,
+        })
+        self.assertEqual(self.board.clearings[1].tokens, [main.Token("cats", "keep")])
+        self.assertEqual(self.board.clearings[5].buildings, [main.Building("cats", "recruiter")])
+        self.assertEqual(sum(state.warriors["cats"]
+                             for state in self.board.clearings.values()), 11)
+        self.assertEqual(self.board.clearings[3].warriors["cats"], 0)
+        with self.assertRaises(ValueError):
+            main.setup_cats(self.board, 1, {
+                "sawmill": 1, "recruiter": 5, "workshop": 9,
+            })
+
+    def test_invalid_setup_is_atomic(self):
+        for locations in (
+            {"sawmill": 1, "recruiter": 1, "workshop": 5},
+            {"sawmill": 1, "recruiter": 5, "workshop": 3},
+            {"sawmill": 1, "recruiter": 5},
+        ):
+            with self.assertRaises(ValueError):
+                main.setup_cats(self.board, 1, locations)
+            self.assertTrue(all(not state.buildings and not state.tokens and not state.warriors
+                                for state in self.board.clearings.values()))
+
+    def test_wood_production_requires_choice_when_supply_is_short(self):
+        self.board.clearings[1].add_building("cats", "sawmill")
+        self.board.clearings[5].add_building("cats", "sawmill")
+        for _ in range(7):
+            self.board.clearings[9].add_token("cats", "wood")
+        with self.assertRaises(ValueError):
+            main.produce_cat_wood(self.board)
+        with self.assertRaises(ValueError):
+            main.produce_cat_wood(self.board, [9])
+        main.produce_cat_wood(self.board, [5])
+        self.assertEqual(self.board.clearings[5].tokens, [main.Token("cats", "wood")])
+        main.produce_cat_wood(self.board)
+        self.assertEqual(len(self.board.clearings[9].tokens), 7)
+
+    def test_wood_production_uses_each_sawmill_when_supply_sufficient(self):
+        self.board.clearings[5].add_building("cats", "sawmill")
+        self.board.clearings[5].add_building("cats", "sawmill")
+        with self.assertRaises(ValueError):
+            main.produce_cat_wood(self.board, [5])
+        main.produce_cat_wood(self.board)
+        self.assertEqual(len(self.board.clearings[5].tokens), 2)
+
+
+class BattlePrimitivesTest(unittest.TestCase):
+    def test_rolls_limit_hits_and_mice_use_higher_roll_when_defending(self):
+        self.assertEqual(main.battle_hits(2, 1, "cats", (3, 1)), (2, 1))
+        self.assertEqual(main.battle_hits(2, 2, "mice", (3, 1)), (1, 2))
+        self.assertEqual(main.battle_hits(2, 0, "cats", (0, 0)), (1, 0))
+        for args in ((0, 1, "cats", (1, 2)), (1, -1, "cats", (1, 2)),
+                     (1, 1, "cats", (1, 4)), (1, 1, "cats", (True, 1))):
+            with self.assertRaises(ValueError):
+                main.battle_hits(*args)
+
+    def test_warriors_must_be_removed_before_defenders_select_cardboard(self):
+        clearing = main.WoodlandBoard().clearings[5]
+        clearing.add_building("mice", "base")
+        clearing.add_token("mice", "sympathy")
+        clearing.warriors["mice"] = 1
+        score = main.FactionScore()
+        token = clearing.tokens[0]
+        with self.assertRaises(ValueError):
+            main.remove_battle_piece(clearing, "mice", score, token)
+        self.assertEqual(main.remove_battle_piece(clearing, "mice", score), "warrior")
+        self.assertEqual(score.points, 0)
+        self.assertIs(main.remove_battle_piece(clearing, "mice", score, token), token)
+        self.assertEqual(score.points, 1)
+        self.assertEqual(len(clearing.buildings), 1)
+        with self.assertRaises(ValueError):
+            main.remove_battle_piece(clearing, "mice", score, token)
+
+    def test_cardboard_does_not_score_when_dominance_active(self):
+        clearing = main.WoodlandBoard().clearings[5]
+        clearing.add_token("cats", "wood")
+        score = main.FactionScore()
+        score.gain(10)
+        score.activate_dominance("bird")
+        main.remove_battle_piece(clearing, "cats", score, clearing.tokens[0])
+        self.assertEqual(score.points, 10)
+        self.assertEqual(score.dominance, "bird")
+
+
+class FactionScoreTest(unittest.TestCase):
+    def test_dominance_changes_victory_condition_and_disables_point_scoring(self):
+        board = main.WoodlandBoard()
+        score = main.FactionScore()
+        score.gain(9)
+        with self.assertRaises(ValueError):
+            score.activate_dominance("fox")
+        score.gain(1)
+        score.activate_dominance("fox")
+        score.gain(30)
+        self.assertFalse(score.won_on_points())
+        self.assertFalse(score.won_on_birdsong(board, "cats"))
+        for clearing in (1, 6, 8):
+            board.place_warriors(clearing, "cats", 1)
+        self.assertTrue(score.won_on_birdsong(board, "cats"))
+        with self.assertRaises(ValueError):
+            score.activate_dominance("bird")
+
+    def test_points_victory_and_invalid_gains(self):
+        score = main.FactionScore()
+        score.gain(29)
+        self.assertFalse(score.won_on_points())
+        score.gain(1)
+        self.assertTrue(score.won_on_points())
+        for points in (-1, 0.5, True):
+            with self.assertRaises(ValueError):
+                score.gain(points)
 
 
 class SharedDeckTest(unittest.TestCase):

@@ -76,11 +76,18 @@ class Building:
     kind: str
 
 
+@dataclass(frozen=True)
+class Token:
+    faction: str
+    kind: str
+
+
 @dataclass
 class ClearingState:
     clearing: Clearing
     warriors: Counter = field(default_factory=Counter)
     buildings: list = field(default_factory=list)
+    tokens: list = field(default_factory=list)
 
     @property
     def available_slots(self):
@@ -94,6 +101,13 @@ class ClearingState:
         if self.available_slots <= 0:
             raise ValueError("No building slots are available")
         self.buildings.append(Building(faction, kind))
+
+    def add_token(self, faction, kind):
+        if faction not in WARRIOR_FACTIONS:
+            raise ValueError(f"Unknown faction: {faction}")
+        if not kind:
+            raise ValueError("A token kind is required")
+        self.tokens.append(Token(faction, kind))
 
     def ruler(self):
         counts = Counter(self.warriors)
@@ -154,6 +168,128 @@ class WoodlandBoard:
             state.clearing.suit == suit and state.ruler() == faction
             for state in self.clearings.values()
         ) >= 3
+
+
+CAT_BUILDINGS = ("sawmill", "recruiter", "workshop")
+OPPOSITE_CORNERS = {1: 3, 2: 4, 3: 1, 4: 2}
+
+
+def setup_cats(board, keep, building_locations):
+    """Place the keep, three starting buildings, and eleven warriors."""
+    if keep not in OPPOSITE_CORNERS:
+        raise ValueError("The keep must be in a corner")
+    if set(building_locations) != set(CAT_BUILDINGS):
+        raise ValueError("Choose one location for each starting building")
+    if any(state.warriors["cats"] or any(piece.faction == "cats"
+           for piece in state.buildings + state.tokens) for state in board.clearings.values()):
+        raise ValueError("Cats have already been placed")
+    valid_locations = {keep, *adjacent_clearings(keep)}
+    locations = list(building_locations.values())
+    if any(location not in valid_locations for location in locations):
+        raise ValueError("Starting buildings must be in or next to the keep")
+    for location, needed in Counter(locations).items():
+        if board.clearings[location].available_slots < needed:
+            raise ValueError("Not enough building slots for setup")
+    board.clearings[keep].add_token("cats", "keep")
+    for kind in CAT_BUILDINGS:
+        board.clearings[building_locations[kind]].add_building("cats", kind)
+    opposite = OPPOSITE_CORNERS[keep]
+    for number in board.clearings:
+        if number != opposite:
+            board.place_warriors(number, "cats", 1)
+
+
+def produce_cat_wood(board, selected=None):
+    """Place wood at sawmills, choosing locations if the wood supply is short."""
+    existing = sum(
+        token.faction == "cats" and token.kind == "wood"
+        for state in board.clearings.values() for token in state.tokens
+    )
+    if existing > 8:
+        raise ValueError("More wood tokens are on the board than in the supply")
+    sawmills = [
+        number for number, state in board.clearings.items()
+        for building in state.buildings
+        if building.faction == "cats" and building.kind == "sawmill"
+    ]
+    count = min(8 - existing, len(sawmills))
+    if selected is None:
+        if count < len(sawmills) and count:
+            raise ValueError("Choose which sawmills receive the remaining wood")
+        selected = sawmills[:count]
+    selected = list(selected)
+    if len(selected) != count or Counter(selected) - Counter(sawmills):
+        raise ValueError("Choose one wood token per available sawmill")
+    for number in selected:
+        board.clearings[number].add_token("cats", "wood")
+
+
+class FactionScore:
+    def __init__(self):
+        self.points = 0
+        self.dominance = None
+
+    def gain(self, points):
+        if isinstance(points, bool) or not isinstance(points, int) or points < 0:
+            raise ValueError("Points must be a non-negative integer")
+        if self.dominance is None:
+            self.points += points
+
+    def activate_dominance(self, suit):
+        if suit not in ("fox", "rabbit", "mouse", "bird"):
+            raise ValueError(f"Unknown dominance suit: {suit}")
+        if self.dominance is not None:
+            raise ValueError("Dominance is already active")
+        if self.points < 10:
+            raise ValueError("At least 10 victory points are required")
+        self.dominance = suit
+
+    def won_on_points(self):
+        return self.dominance is None and self.points >= 30
+
+    def won_on_birdsong(self, board, faction):
+        return self.dominance is not None and board.meets_dominance(faction, self.dominance)
+
+
+def battle_hits(attacker_warriors, defender_warriors, defender_faction, rolls):
+    """Calculate rolled hits and the defenseless bonus, before battle effects."""
+    for count in (attacker_warriors, defender_warriors):
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise ValueError("Warrior counts must be non-negative integers")
+    if attacker_warriors == 0:
+        raise ValueError("An attacker needs at least one warrior")
+    if defender_faction not in WARRIOR_FACTIONS:
+        raise ValueError(f"Unknown defender: {defender_faction}")
+    if (len(rolls) != 2 or any(isinstance(roll, bool) or not isinstance(roll, int)
+                               or roll not in range(4) for roll in rolls)):
+        raise ValueError("A battle requires two dice rolls from 0 to 3")
+    high, low = sorted(rolls, reverse=True)
+    attack_roll, defend_roll = (low, high) if defender_faction == "mice" else (high, low)
+    attack_hits = min(attack_roll, attacker_warriors) + int(defender_warriors == 0)
+    defend_hits = min(defend_roll, defender_warriors)
+    return attack_hits, defend_hits
+
+
+def remove_battle_piece(clearing, faction, scorer, piece=None):
+    """Remove one hit; the defender chooses a building or token after warriors."""
+    if faction not in WARRIOR_FACTIONS:
+        raise ValueError(f"Unknown faction: {faction}")
+    if not isinstance(scorer, FactionScore):
+        raise ValueError("A faction score is required")
+    if clearing.warriors[faction] > 0:
+        if piece is not None:
+            raise ValueError("Warriors must be removed before buildings and tokens")
+        clearing.warriors[faction] -= 1
+        return "warrior"
+    if not isinstance(piece, (Building, Token)) or piece.faction != faction:
+        raise ValueError("Choose one of the defending faction's pieces")
+    pieces = clearing.buildings if isinstance(piece, Building) else clearing.tokens
+    index = next((i for i, existing in enumerate(pieces) if existing is piece), None)
+    if index is None:
+        raise ValueError("The chosen piece is not in this clearing")
+    pieces.pop(index)
+    scorer.gain(1)
+    return piece
 
 
 @dataclass(frozen=True, eq=False)
