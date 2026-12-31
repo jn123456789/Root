@@ -529,6 +529,72 @@ class AllianceEveningTest(unittest.TestCase):
         self.assertEqual(self.board.clearings[1].warriors["mice"], 1)
 
 
+class TurnLoopTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        self.scores = {faction: main.FactionScore() for faction in ("cats", "birds")}
+        self.loop = main.TurnLoop(self.board, self.scores, ("cats", "birds"))
+
+    def test_orders_phases_and_rounds_and_rejects_wrong_player(self):
+        self.assertEqual((self.loop.current_player, self.loop.phase, self.loop.round),
+                         ("cats", "birdsong", 1))
+        with self.assertRaises(ValueError):
+            self.loop.finish_phase("birds")
+        for expected in ("daylight", "evening"):
+            self.loop.finish_phase("cats")
+            self.assertEqual(self.loop.phase, expected)
+        self.loop.finish_phase("cats")
+        self.assertEqual((self.loop.current_player, self.loop.phase), ("birds", "birdsong"))
+        for _ in range(3):
+            self.loop.finish_phase("birds")
+        self.assertEqual((self.loop.current_player, self.loop.phase, self.loop.round),
+                         ("cats", "birdsong", 2))
+
+    def test_runs_existing_cat_rules_and_preserves_phase_on_failure(self):
+        main.setup_cats(self.board, 1, {
+            "sawmill": 1, "recruiter": 5, "workshop": 9,
+        })
+        self.loop.perform("cats", main.produce_cat_wood, self.board)
+        self.loop.finish_phase("cats")
+        turn = main.CatDaylight(self.board, self.scores["cats"],
+                                main.SharedDeck(random.Random(2)), [])
+        with self.assertRaises(ValueError):
+            self.loop.perform("cats", turn.build, 5, "workshop", [2])
+        self.assertEqual((self.loop.current_player, self.loop.phase), ("cats", "daylight"))
+        self.loop.perform("cats", turn.build, 5, "workshop", [1])
+        self.assertEqual(self.scores["cats"].points, 2)
+        self.assertIn(main.Building("cats", "workshop"), self.board.clearings[5].buildings)
+
+    def test_point_victory_can_belong_to_nonactive_player(self):
+        self.scores["birds"].gain(29)
+        self.loop.perform("cats", self.scores["birds"].gain, 1)
+        self.assertEqual((self.loop.winner, self.loop.win_type), ("birds", "points"))
+        with self.assertRaises(ValueError):
+            self.loop.finish_phase("cats")
+        with self.assertRaises(ValueError):
+            self.loop.perform("cats", self.scores["cats"].gain, 1)
+
+    def test_dominance_is_checked_at_start_of_that_factions_turn(self):
+        self.scores["birds"].gain(10)
+        self.scores["birds"].activate_dominance("bird")
+        self.board.place_warriors(1, "birds", 1)
+        self.board.place_warriors(3, "birds", 1)
+        self.loop.perform("cats", self.scores["cats"].gain, 1)
+        self.assertFalse(self.loop.finished)
+        for _ in range(3):
+            self.loop.finish_phase("cats")
+        self.assertEqual((self.loop.winner, self.loop.win_type), ("birds", "dominance"))
+        self.assertEqual(self.loop.phase, "birdsong")
+
+    def test_invalid_game_order_is_rejected(self):
+        for order in ((), ("cats",), ("cats", "cats"), ("cats", "birds", "mice")):
+            with self.assertRaises(ValueError):
+                main.TurnLoop(self.board, self.scores, order)
+        with self.assertRaises(ValueError):
+            main.TurnLoop(self.board, {"cats": self.scores["cats"],
+                                       "birds": self.scores["cats"]}, ("cats", "birds"))
+
+
 class SharedDeckTest(unittest.TestCase):
     def test_draw_has_unique_card_objects_and_bird_matches_suits(self):
         deck = main.SharedDeck(random.Random(1))

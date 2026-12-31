@@ -900,6 +900,93 @@ class AllianceEvening:
         self.actions -= 1
 
 
+TURN_PHASES = ("birdsong", "daylight", "evening")
+FACTIONS = frozenset(("cats", "birds", "mice", "racoon"))
+
+
+class TurnLoop:
+    """Coordinate phases after setup; callers execute and finish each faction's phase."""
+
+    def __init__(self, board, scores, order):
+        order = tuple(order)
+        if not order or len(set(order)) != len(order) or set(order) != set(scores):
+            raise ValueError("Turn order must contain each player exactly once")
+        if not set(order).issubset(FACTIONS):
+            raise ValueError("Unknown faction in turn order")
+        if any(not isinstance(score, FactionScore) for score in scores.values()):
+            raise ValueError("Each player needs a faction score")
+        if len({id(score) for score in scores.values()}) != len(scores):
+            raise ValueError("Players cannot share a faction score")
+        self.board = board
+        self.scores = dict(scores)
+        self.order = order
+        self.player_index = 0
+        self.phase_index = 0
+        self.round = 1
+        self.winner = None
+        self.win_type = None
+        self._check_points()
+        if self.winner is None:
+            self._check_dominance()
+
+    @property
+    def current_player(self):
+        return self.order[self.player_index]
+
+    @property
+    def phase(self):
+        return TURN_PHASES[self.phase_index]
+
+    @property
+    def finished(self):
+        return self.winner is not None
+
+    def _require_turn(self, faction):
+        if self.finished:
+            raise ValueError("The game has finished")
+        if faction != self.current_player:
+            raise ValueError("It is not this faction's turn")
+
+    def _check_points(self):
+        winners = [faction for faction in self.order if self.scores[faction].won_on_points()]
+        if len(winners) > 1:
+            raise RuntimeError("Multiple point winners; resolve scoring one effect at a time")
+        if winners:
+            self.winner = winners[0]
+            self.win_type = "points"
+
+    def _check_dominance(self):
+        faction = self.current_player
+        if self.scores[faction].won_on_birdsong(self.board, faction):
+            self.winner = faction
+            self.win_type = "dominance"
+
+    def perform(self, faction, action, *args, **kwargs):
+        """Perform one rules effect and check all players for a point victory."""
+        self._require_turn(faction)
+        if not callable(action):
+            raise ValueError("A callable game action is required")
+        try:
+            return action(*args, **kwargs)
+        finally:
+            self._check_points()
+
+    def finish_phase(self, faction):
+        """Finish a validated phase; the faction rules must decide when it may end."""
+        self._require_turn(faction)
+        self._check_points()
+        if self.finished:
+            return
+        self.phase_index += 1
+        if self.phase_index == len(TURN_PHASES):
+            self.phase_index = 0
+            self.player_index += 1
+            if self.player_index == len(self.order):
+                self.player_index = 0
+                self.round += 1
+            self._check_dominance()
+
+
 def main():
     try:
         import pygame
@@ -955,7 +1042,7 @@ def main():
             pygame.draw.rect(screen, "#23342c", (740, 0, 400, 720))
             text("Python port - in progress", 758, 20, "#edc975", title)
             text("This is a map preview, not a playable game.", 758, 65, size=small)
-            text("The factions, cards, turns and AI are not ported.", 758, 90, size=small)
+            text("Rules, turns, and AI are not connected yet.", 758, 90, size=small)
             if selected is not None:
                 clearing = CLEARINGS[selected]
                 text(f"Clearing {selected}: {clearing.suit}", 758, 150)
