@@ -362,6 +362,71 @@ def resolve_battle_hits(clearing, attacker, defender, attack_hits, defend_hits,
     }
 
 
+def _battle_improvements(improvements):
+    """Normalize improvement cards and improvement names for battle modifiers."""
+    names = set()
+    for improvement in improvements or ():
+        if isinstance(improvement, Card):
+            names.add(improvement.name)
+        elif isinstance(improvement, str):
+            names.add(improvement)
+    return names
+
+
+def resolve_battle(clearing, attacker, defender, attacker_score, defender_score, rolls,
+                   attacker_pieces=(), defender_pieces=(),
+                   attacker_card=None, defender_card=None,
+                   attacker_improvements=(), defender_improvements=()):
+    """Resolve dice, ambush, and improvement modifiers, then apply simultaneous hits."""
+    if not isinstance(clearing, ClearingState):
+        raise ValueError("A clearing state is required")
+    attacker_count = clearing.warriors[attacker]
+    defender_count = clearing.warriors[defender]
+
+    ambush_cards = []
+    for side, card in (("attacker", attacker_card), ("defender", defender_card)):
+        if card is None:
+            continue
+        if not isinstance(card, Card) or card.kind != "ambush" or not card.matches(clearing.clearing.suit):
+            raise ValueError("Ambush cards must match the battle clearing")
+        ambush_cards.append(side)
+
+    attack_hits, defend_hits = battle_hits(
+        attacker_count, defender_count, defender, rolls
+    )
+    attack_mods = _battle_improvements(attacker_improvements)
+    defend_mods = _battle_improvements(defender_improvements)
+
+    if len(ambush_cards) == 1:
+        side = ambush_cards[0]
+        improvements = attack_mods if side == "attacker" else defend_mods
+        bonus = 3 if "Brutal Tactics" in improvements else 2
+        if side == "attacker":
+            attack_hits += bonus
+        else:
+            defend_hits += bonus
+
+    if "Sappers" in defend_mods:
+        attack_hits = max(0, attack_hits - 1)
+    if "Armorers" in defend_mods:
+        attack_hits = max(0, attack_hits - 1)
+    if "Sappers" in attack_mods:
+        defend_hits = max(0, defend_hits - 1)
+    if "Armorers" in attack_mods:
+        defend_hits = max(0, defend_hits - 1)
+
+    return resolve_battle_hits(
+        clearing, attacker, defender, attack_hits, defend_hits,
+        attacker_score, defender_score,
+        attacker_pieces=attacker_pieces,
+        defender_pieces=defender_pieces,
+    )
+
+
+resolve_combat = resolve_battle
+conduct_battle = resolve_battle
+
+
 @dataclass(frozen=True, eq=False)
 class Card:
     suit: str
@@ -553,7 +618,7 @@ CAT_BUILDING_POINTS = {
 
 
 class CatDaylight:
-    """Partial cats daylight actions; battles, marching, and crafting are pending."""
+    """Cats daylight actions."""
 
     def __init__(self, board, score, deck, hand):
         self.board = board
@@ -664,6 +729,55 @@ class CatDaylight:
         self.deck.discard(card)
         self.hand.remove(card)
         self.actions += 1
+
+    def move(self, source, destination, count, alliance=None, outrage_card=None):
+        """March cat warriors; movement is one daylight action."""
+        self._require_action()
+        self.board.move_warriors(
+            "cats", source, destination, count,
+            alliance=alliance, hand=self.hand, outrage_card=outrage_card,
+        )
+        self.actions -= 1
+
+    march = move
+
+    def battle(self, number, defender, rolls=None, defender_score=None,
+               attacker_pieces=(), defender_pieces=(),
+               attacker_card=None, defender_card=None,
+               attacker_improvements=(), defender_improvements=(),
+               opponent_score=None, scores=None):
+        """Battle in a clearing and spend one daylight action."""
+        self._require_action()
+        if number not in self.board.clearings:
+            raise ValueError("Unknown clearing")
+        if attacker_card is not None:
+            if attacker_card not in self.hand:
+                raise ValueError("Choose an Ambush card from the cats' hand")
+            if attacker_card.kind != "ambush":
+                raise ValueError("Choose an Ambush card")
+        if defender_score is None:
+            defender_score = opponent_score
+        if defender_score is None and scores is not None:
+            defender_score = scores.get(defender)
+        if defender_score is None:
+            defender_score = FactionScore()
+        if rolls is None:
+            rolls = (random.randint(0, 3), random.randint(0, 3))
+        result = resolve_battle(
+            self.board.clearings[number] if number in self.board.clearings else None,
+            "cats", defender, self.score, defender_score, rolls,
+            attacker_pieces=attacker_pieces,
+            defender_pieces=defender_pieces,
+            attacker_card=attacker_card,
+            defender_card=defender_card,
+            attacker_improvements=attacker_improvements,
+            defender_improvements=defender_improvements,
+        )
+        if attacker_card is not None:
+            self.deck.discard(attacker_card)
+            self.hand.remove(attacker_card)
+        self.actions -= 1
+        return result
 
 
 EYRIE_LEADERS = {
@@ -823,6 +937,42 @@ class Eyrie:
             raise ValueError("A roost cannot be built in the keep clearing")
         clearing.add_building("birds", "roost")
         self.decree.record_resolution("build", suit)
+
+    def battle(self, number, defender, rolls=None, defender_score=None,
+               attacker_pieces=(), defender_pieces=(),
+               attacker_card=None, defender_card=None,
+               attacker_improvements=(), defender_improvements=(),
+               opponent_score=None, scores=None):
+        """Resolve an Eyrie decree battle and record the clearing suit."""
+        suit = self._check_decree_clearing("battle", number)
+        if attacker_card is not None:
+            if attacker_card not in self.hand:
+                raise ValueError("Choose an Ambush card from the Eyrie hand")
+            if attacker_card.kind != "ambush":
+                raise ValueError("Choose an Ambush card")
+        if defender_score is None:
+            defender_score = opponent_score
+        if defender_score is None and scores is not None:
+            defender_score = scores.get(defender)
+        if defender_score is None:
+            defender_score = FactionScore()
+        if rolls is None:
+            rolls = (random.randint(0, 3), random.randint(0, 3))
+        result = resolve_battle(
+            self.board.clearings[number], "birds", defender,
+            self.score, defender_score, rolls,
+            attacker_pieces=attacker_pieces,
+            defender_pieces=defender_pieces,
+            attacker_card=attacker_card,
+            defender_card=defender_card,
+            attacker_improvements=attacker_improvements,
+            defender_improvements=defender_improvements,
+        )
+        if attacker_card is not None:
+            self.deck.discard(attacker_card)
+            self.hand.remove(attacker_card)
+        self.decree.record_resolution("battle", suit)
+        return result
 
     def turmoil(self, new_leader):
         used = self.used_leaders + [self.leader]
@@ -1023,7 +1173,7 @@ class WoodlandAlliance:
 
 
 class AllianceEvening:
-    """Alliance military operations excluding battles, which are not yet integrated."""
+    """Alliance military operations."""
 
     def __init__(self, alliance):
         self.alliance = alliance
@@ -1050,6 +1200,45 @@ class AllianceEvening:
         self._require_action()
         self.alliance.board.move_warriors("mice", source, destination, count)
         self.actions -= 1
+
+    def battle(self, number, defender, rolls=None, defender_score=None,
+               attacker_pieces=(), defender_pieces=(),
+               attacker_card=None, defender_card=None,
+               attacker_improvements=(), defender_improvements=(),
+               opponent_score=None, scores=None):
+        """Battle for the Woodland Alliance and spend one military operation."""
+        self._require_action()
+        if number not in self.alliance.board.clearings:
+            raise ValueError("Unknown clearing")
+        if attacker_card is not None:
+            if attacker_card not in self.alliance.hand:
+                raise ValueError("Choose an Ambush card from the Alliance hand")
+            if attacker_card.kind != "ambush":
+                raise ValueError("Choose an Ambush card")
+        if defender_score is None:
+            defender_score = opponent_score
+        if defender_score is None and scores is not None:
+            defender_score = scores.get(defender)
+        if defender_score is None:
+            defender_score = FactionScore()
+        if rolls is None:
+            rolls = (random.randint(0, 3), random.randint(0, 3))
+        result = resolve_battle(
+            self.alliance.board.clearings[number]
+            if number in self.alliance.board.clearings else None,
+            "mice", defender, self.alliance.score, defender_score, rolls,
+            attacker_pieces=attacker_pieces,
+            defender_pieces=defender_pieces,
+            attacker_card=attacker_card,
+            defender_card=defender_card,
+            attacker_improvements=attacker_improvements,
+            defender_improvements=defender_improvements,
+        )
+        if attacker_card is not None:
+            self.alliance.deck.discard(attacker_card)
+            self.alliance.hand.remove(attacker_card)
+        self.actions -= 1
+        return result
 
     def organize(self, number):
         self._require_action()
@@ -1176,6 +1365,59 @@ class CatComputer:
         if turn.actions <= 0:
             return None
 
+        for number, clearing in sorted(turn.board.clearings.items()):
+            if clearing.warriors["cats"] < 1:
+                continue
+            defenders = [
+                faction for faction in ("birds", "mice")
+                if clearing.warriors[faction] or any(
+                    piece.faction == faction
+                    for piece in clearing.buildings + clearing.tokens
+                )
+            ]
+            if defenders:
+                defender = max(
+                    defenders,
+                    key=lambda faction: (
+                        clearing.warriors[faction],
+                        sum(piece.faction == faction
+                            for piece in clearing.buildings + clearing.tokens),
+                    ),
+                )
+                defender_score = self.game.scores.get(defender)
+                if defender_score is None:
+                    return None
+                rolls = (0, 0)
+                attack_hits, defend_hits = battle_hits(
+                    clearing.warriors["cats"],
+                    clearing.warriors[defender],
+                    defender,
+                    rolls,
+                )
+                attacker_cardboard = [
+                    piece for piece in clearing.buildings + clearing.tokens
+                    if piece.faction == "cats"
+                ]
+                defender_cardboard = [
+                    piece for piece in clearing.buildings + clearing.tokens
+                    if piece.faction == defender
+                ]
+                attacker_losses = min(
+                    defend_hits,
+                    len(attacker_cardboard) + clearing.warriors["cats"],
+                ) - min(defend_hits, clearing.warriors["cats"])
+                defender_losses = min(
+                    attack_hits,
+                    len(defender_cardboard) + clearing.warriors[defender],
+                ) - min(attack_hits, clearing.warriors[defender])
+                self.game.perform(
+                    "cats", turn.battle, number, defender,
+                    rolls, defender_score,
+                    tuple(attacker_cardboard[:max(0, attacker_losses)]),
+                    tuple(defender_cardboard[:max(0, defender_losses)]),
+                )
+                return f"Battled {defender} in clearing {number}"
+
         candidates = []
         for number, clearing in sorted(turn.board.clearings.items()):
             if clearing.ruler() != "cats" or clearing.available_slots < 1:
@@ -1222,7 +1464,7 @@ class CatComputer:
 
 
 class EyrieComputer:
-    """Choose one supported decree action; battle is not yet integrated."""
+    """Choose supported decree actions."""
 
     def __init__(self, game, eyrie, alliance=None):
         if game.board is not eyrie.board or game.scores.get("birds") is not eyrie.score:
@@ -1245,7 +1487,64 @@ class EyrieComputer:
         if action is None:
             return None
         if action == "battle":
-            raise NotImplementedError("Eyrie battle resolution is not yet implemented")
+            states = sorted(faction.board.clearings.items())
+            for number, state in states:
+                if state.warriors["birds"] < 1:
+                    continue
+                defenders = [
+                    defender for defender in ("cats", "mice")
+                    if state.warriors[defender] or any(
+                        piece.faction == defender
+                        for piece in state.buildings + state.tokens
+                    )
+                ]
+                if not defenders:
+                    continue
+                defender = max(
+                    defenders,
+                    key=lambda candidate: (
+                        state.warriors[candidate],
+                        sum(piece.faction == candidate
+                            for piece in state.buildings + state.tokens),
+                    ),
+                )
+                defender_score = self.game.scores.get(defender)
+                if defender_score is None:
+                    continue
+                ambush = next((card for card in faction.hand
+                               if card.kind == "ambush"
+                               and card.matches(state.clearing.suit)), None)
+                rolls = (0, 0)
+                attack_hits, defend_hits = battle_hits(
+                    state.warriors["birds"],
+                    state.warriors[defender],
+                    defender,
+                    rolls,
+                )
+                attacker_cardboard = [
+                    piece for piece in state.buildings + state.tokens
+                    if piece.faction == "birds"
+                ]
+                defender_pieces = tuple(
+                    piece for piece in state.buildings + state.tokens
+                    if piece.faction == defender
+                )
+                attacker_losses = min(
+                    defend_hits,
+                    len(attacker_cardboard) + state.warriors["birds"],
+                ) - min(defend_hits, state.warriors["birds"])
+                defender_losses = min(
+                    attack_hits,
+                    len(defender_pieces) + state.warriors[defender],
+                ) - min(attack_hits, state.warriors[defender])
+                self.game.perform(
+                    "birds", faction.battle, number, defender,
+                    rolls, defender_score,
+                    tuple(attacker_cardboard[:max(0, attacker_losses)]),
+                    defender_pieces[:max(0, defender_losses)],
+                )
+                return f"Battled {defender} in clearing {number}"
+            return None
         needed = faction.decree.suits_needed(action)
         matches = lambda state: state.clearing.suit in needed or "bird" in needed
         states = sorted(faction.board.clearings.items())
