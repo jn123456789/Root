@@ -657,6 +657,95 @@ class CatComputerTest(unittest.TestCase):
             ))
 
 
+class CraftingTest(unittest.TestCase):
+    def setUp(self):
+        self.board = main.WoodlandBoard()
+        self.deck = main.SharedDeck(random.Random(5))
+        self.hand = self.deck.draw(54)
+        self.score = main.FactionScore()
+        self.supply = main.Counter({"hammer": 1, "tea": 2})
+        self.items = []
+        self.improvements = []
+        self.board.clearings[1].add_building("cats", "workshop")
+        self.crafting = main.Crafting(self.board, "cats", self.hand, self.deck,
+                                      self.score, self.supply, self.items, self.improvements)
+
+    def card(self, name):
+        return next(card for card in self.hand if card.name == name)
+
+    def test_crafting_an_item_consumes_workshop_and_shared_supply(self):
+        card = self.card("Anvil")
+        piece = self.crafting.pieces()[0]
+        self.crafting.craft(card, [piece])
+        self.assertEqual(self.items, ["hammer"])
+        self.assertEqual(self.score.points, 2)
+        self.assertEqual(self.supply["hammer"], 0)
+        self.assertIn(card, self.deck.discard_pile)
+        self.assertNotIn(card, self.hand)
+        self.assertEqual(self.crafting.pieces(), [])
+        self.assertEqual(len(main.Crafting(self.board, "cats", self.hand, self.deck,
+                                          self.score, self.supply, self.items,
+                                          self.improvements).pieces()), 1)
+
+    def test_insufficient_wrong_or_reused_pieces_leave_state_unchanged(self):
+        card = self.card("Root Tea")
+        piece = self.crafting.pieces()[0]
+        with self.assertRaises(ValueError):
+            self.crafting.craft(card, [piece])
+        with self.assertRaises(ValueError):
+            self.crafting.craft(self.card("Foxfolk Steel"), [piece, piece])
+        self.assertIn(card, self.hand)
+        self.assertEqual(self.score.points, 0)
+        self.assertEqual(self.supply["tea"], 2)
+        self.assertEqual(len(self.crafting.pieces()), 1)
+
+    def test_improvement_stays_in_play_and_duplicates_are_rejected(self):
+        armorers = [card for card in self.hand if card.name == "Armorers"]
+        piece = self.crafting.pieces()[0]
+        self.crafting.craft(armorers[0], [piece])
+        self.assertIn(armorers[0], self.improvements)
+        self.assertNotIn(armorers[0], self.deck.discard_pile)
+        self.board.clearings[6].add_building("cats", "workshop")
+        with self.assertRaises(ValueError):
+            self.crafting.craft(armorers[1], self.crafting.pieces())
+        self.assertIn(armorers[1], self.hand)
+
+    def test_eyrie_item_points_depend_on_leader(self):
+        self.board.clearings[6].add_building("birds", "roost")
+        for leader, expected in (("builder", 2), ("commander", 1)):
+            deck = main.SharedDeck(random.Random(7))
+            hand = deck.draw(54)
+            score = main.FactionScore()
+            crafting = main.Crafting(self.board, "birds", hand, deck, score,
+                                     main.Counter({"hammer": 1}), [], [], leader)
+            crafting.craft(next(card for card in hand if card.name == "Anvil"),
+                           crafting.pieces())
+            self.assertEqual(score.points, expected)
+
+    def test_favor_effect_is_explicitly_unimplemented(self):
+        card = next(card for card in self.hand if card.kind == "favor")
+        with self.assertRaises(NotImplementedError):
+            self.crafting.craft(card, [])
+        self.assertIn(card, self.hand)
+
+    def test_royal_claim_accepts_four_distinct_any_suit_pieces(self):
+        self.board.clearings[5].add_building("cats", "workshop")
+        self.board.clearings[5].add_building("cats", "workshop")
+        self.board.clearings[9].add_building("cats", "workshop")
+        card = self.card("Royal Claim")
+        self.crafting.craft(card, self.crafting.pieces())
+        self.assertIn(card, self.improvements)
+        self.assertEqual(self.crafting.pieces(), [])
+
+    def test_item_cannot_be_crafted_if_supply_is_empty(self):
+        self.supply["hammer"] = 0
+        card = self.card("Anvil")
+        with self.assertRaises(ValueError):
+            self.crafting.craft(card, self.crafting.pieces())
+        self.assertIn(card, self.hand)
+        self.assertEqual(self.score.points, 0)
+
+
 class EyrieComputerTest(unittest.TestCase):
     def setUp(self):
         self.board = main.WoodlandBoard()

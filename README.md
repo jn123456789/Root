@@ -55,14 +55,14 @@ before `bundle install`.
 ## Usage
 
 `main.py` is an incomplete Python/Pygame port. It includes initial board,
-movement, scoring, shared-deck, initial battle logic, some cats actions, parts
-of the Eyrie decree, some Woodland Alliance actions, and a turn-phase
+movement, scoring, shared-deck, item and improvement crafting, initial battle
+logic, some cats actions, parts of the Eyrie decree, some Woodland Alliance actions, and a turn-phase
 coordinator. The coordinator requires callers to enforce faction-specific
 phase rules and is not connected to the window. Partial cats and Eyrie AI can
 choose some implemented actions, but cannot play complete turns. The window
-currently shows an
-interactive map preview only; it is not a playable version of the game. Full
-battles, card effects, faction turns, and the remaining AI are not yet implemented.
+currently shows an interactive map preview only; it is not a playable version
+of the game. Full battles, improvement and favor effects, faction turns, and
+the remaining AI are not yet implemented.
 The playable version below still requires Ruby.
 
 On Chromebook Linux, Debian, or Ubuntu, install Python and Pygame in a virtual

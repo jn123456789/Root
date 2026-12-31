@@ -404,6 +404,76 @@ class SharedDeck:
         return self.available_dominance.pop(suit)
 
 
+class Crafting:
+    """Track crafting pieces used during one faction's turn."""
+
+    def __init__(self, board, faction, hand, deck, score, supply, items, improvements,
+                 eyrie_leader=None):
+        if faction not in WARRIOR_FACTIONS:
+            raise ValueError("Crafting is only implemented for warrior factions")
+        self.board = board
+        self.faction = faction
+        self.hand = hand
+        self.deck = deck
+        self.score = score
+        self.supply = supply
+        self.items = items
+        self.improvements = improvements
+        self.eyrie_leader = eyrie_leader
+        self.used = []
+
+    def pieces(self):
+        kind = {"cats": "workshop", "birds": "roost", "mice": "sympathy"}[self.faction]
+        result = []
+        for number, state in self.board.clearings.items():
+            for piece in state.buildings + state.tokens:
+                if (piece.faction == self.faction and piece.kind == kind
+                        and not any(piece is used for used in self.used)):
+                    result.append((number, piece))
+        return result
+
+    def craft(self, card, pieces):
+        if not isinstance(card, Card) or card not in self.hand or card not in self.deck.cards:
+            raise ValueError("Choose a card from this faction's hand")
+        if card in self.deck.draw_pile or card in self.deck.discard_pile \
+                or card in self.deck.available_dominance.values():
+            raise ValueError("The card is not available in the hand")
+        if card.kind == "favor":
+            raise NotImplementedError("Favor card effects are not yet implemented")
+        if card.kind not in ("item", "improvement"):
+            raise ValueError("This card cannot be crafted")
+        if card.kind == "item" and self.supply[card.item] <= 0:
+            raise ValueError("The crafted item is not available")
+        if card.kind == "improvement" and any(existing.name == card.name
+                                               for existing in self.improvements):
+            raise ValueError("This improvement has already been crafted")
+        pieces = list(pieces)
+        available = self.pieces()
+        if len(pieces) != len(card.craft):
+            raise ValueError("Choose the required number of crafting pieces")
+        if len({id(piece) for _, piece in pieces}) != len(pieces):
+            raise ValueError("A crafting piece cannot be used twice")
+        if any(not any(number == n and piece is candidate for n, candidate in available)
+               for number, piece in pieces):
+            raise ValueError("A chosen crafting piece is unavailable")
+        suits = Counter(self.board.clearings[number].clearing.suit for number, _ in pieces)
+        required = Counter(suit for suit in card.craft if suit != "any")
+        if required - suits:
+            raise ValueError("The crafting pieces do not match the card")
+        if card.kind == "item":
+            self.deck.discard(card)
+            self.supply[card.item] -= 1
+            self.items.append(card.item)
+            points = card.points
+            if self.faction == "birds" and self.eyrie_leader != "builder":
+                points = 1
+            self.score.gain(points)
+        else:
+            self.improvements.append(card)
+        self.hand.remove(card)
+        self.used.extend(piece for _, piece in pieces)
+
+
 CAT_BUILDING_COSTS = (0, 1, 2, 3, 3, 4)
 CAT_BUILDING_POINTS = {
     "sawmill": (0, 1, 2, 3, 4, 5),
