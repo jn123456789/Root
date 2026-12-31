@@ -34,14 +34,14 @@ A commit never went below 99% code coverage. Or you know, rarely did. Don't hold
 
 ## Installation
 
-You'll need Ruby 3.1 or newer, Bundler, and a graphical desktop. On Debian,
-Ubuntu, or the Linux environment on a Chromebook, install the Gosu build
-dependencies and project gems:
+You'll need Ruby 2.7.8 (selected by `.ruby-version` if you use rbenv),
+Bundler, and a graphical desktop. On Debian, Ubuntu, or the Linux environment
+on a Chromebook, install the Gosu build dependencies and project gems:
 
 ```sh
 sudo apt update
-sudo apt install build-essential ruby ruby-dev libsdl2-dev libgl1-mesa-dev libgmp-dev libfontconfig1-dev
-gem install bundler
+sudo apt install build-essential libsdl2-dev libgl1-mesa-dev libgmp-dev libfontconfig1-dev
+bundle config set --local path vendor/bundle
 bundle install
 ```
 
