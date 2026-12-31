@@ -42,11 +42,14 @@ on a Chromebook, install the Gosu build dependencies and project gems:
 sudo apt update
 sudo apt install build-essential libsdl2-dev libgl1-mesa-dev libgmp-dev libfontconfig1-dev
 bundle config set --local path vendor/bundle
+bundle config set --local without development
 bundle install
 ```
 
 Run these commands from the cloned repository. On other platforms, see the
-[Gosu installation guide](https://github.com/gosu/gosu/wiki).
+[Gosu installation guide](https://github.com/gosu/gosu/wiki). To install the
+development and test tools as well, run `bundle config unset --local without`
+before `bundle install`.
 
 
 ## Usage
