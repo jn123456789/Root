@@ -7,6 +7,7 @@ gemspec
 
 gem 'rainbow'
 gem 'terminal-table'
+gem 'gosu', '~> 1.4.6'
 
 # DEV
 gem 'byebug', '~> 11.0'
@@ -22,6 +23,5 @@ gem 'rubocop-rspec', '~> 1.38', require: false
 gem 'simplecov', require: false
 gem 'turnip', '~> 4.0'
 
-# This is to avoid a warning due to other upgrades and pry not being fixed.
-gem 'pry', git: 'https://github.com/pry/pry.git', ref: '272b3290b5250d28ee82a5ff65aa3b29b825e37b'
+gem 'pry', '~> 0.14'
 gem 'pry-byebug', '~> 3.0'

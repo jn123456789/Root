@@ -1,0 +1,13 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'bundler/setup'
+require 'root_gui'
+
+faction = (ARGV[0] || 'racoon').to_sym
+unless RootGui::Session::FACTIONS.include?(faction)
+  warn 'Choose a faction: cats, birds, mice, or racoon'
+  exit 1
+end
+
+RootGui::Window.new(faction).show
