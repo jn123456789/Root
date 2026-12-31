@@ -292,6 +292,58 @@ def remove_battle_piece(clearing, faction, scorer, piece=None):
     return piece
 
 
+def resolve_battle_hits(clearing, attacker, defender, attack_hits, defend_hits,
+                        attacker_score, defender_score,
+                        attacker_pieces=(), defender_pieces=()):
+    """Apply simultaneous hits after the caller has resolved battle modifiers.
+
+    The selected cardboard pieces are listed by the player who owns them.
+    Faction and card effects must be handled by the caller.
+    """
+    if attacker not in WARRIOR_FACTIONS or defender not in WARRIOR_FACTIONS:
+        raise ValueError("Both factions must have warriors")
+    if attacker == defender:
+        raise ValueError("A faction cannot battle itself")
+    if not isinstance(attacker_score, FactionScore) or not isinstance(defender_score, FactionScore):
+        raise ValueError("Each faction requires a score")
+    if attacker_score is defender_score:
+        raise ValueError("Factions cannot share a score")
+    for hits in (attack_hits, defend_hits):
+        if isinstance(hits, bool) or not isinstance(hits, int) or hits < 0:
+            raise ValueError("Hits must be non-negative integers")
+    if clearing.warriors[attacker] < 1:
+        raise ValueError("The attacker must have a warrior")
+    if (clearing.warriors[defender] < 1 and not any(
+        piece.faction == defender for piece in clearing.buildings + clearing.tokens
+    )):
+        raise ValueError("The defender has no pieces in the clearing")
+
+    def validate_losses(faction, hits, chosen):
+        chosen = tuple(chosen)
+        cardboard = [piece for piece in clearing.buildings + clearing.tokens
+                     if piece.faction == faction]
+        warrior_losses = min(hits, clearing.warriors[faction])
+        required = min(hits - warrior_losses, len(cardboard))
+        if len(chosen) != required or len({id(piece) for piece in chosen}) != len(chosen):
+            raise ValueError("Choose exactly the required distinct pieces")
+        if any(not any(piece is candidate for candidate in cardboard) for piece in chosen):
+            raise ValueError("Choose only pieces belonging to the affected faction")
+        return warrior_losses, chosen
+
+    attacker_warriors, attacker_pieces = validate_losses(attacker, defend_hits, attacker_pieces)
+    defender_warriors, defender_pieces = validate_losses(defender, attack_hits, defender_pieces)
+    clearing.warriors[attacker] -= attacker_warriors
+    clearing.warriors[defender] -= defender_warriors
+    for piece in attacker_pieces:
+        remove_battle_piece(clearing, attacker, defender_score, piece)
+    for piece in defender_pieces:
+        remove_battle_piece(clearing, defender, attacker_score, piece)
+    return {
+        attacker: {"warriors": attacker_warriors, "pieces": attacker_pieces},
+        defender: {"warriors": defender_warriors, "pieces": defender_pieces},
+    }
+
+
 @dataclass(frozen=True, eq=False)
 class Card:
     suit: str

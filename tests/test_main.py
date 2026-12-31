@@ -162,6 +162,45 @@ class BattlePrimitivesTest(unittest.TestCase):
         self.assertEqual(score.points, 10)
         self.assertEqual(score.dominance, "bird")
 
+    def test_simultaneous_hits_apply_even_when_all_warriors_die(self):
+        state = main.WoodlandBoard().clearings[5]
+        state.warriors.update({"cats": 1, "birds": 1})
+        state.add_building("cats", "workshop")
+        state.add_token("birds", "wood")
+        cat_score, bird_score = main.FactionScore(), main.FactionScore()
+        workshop, token = state.buildings[0], state.tokens[0]
+        removed = main.resolve_battle_hits(state, "cats", "birds", 2, 2,
+                                           cat_score, bird_score, [workshop], [token])
+        self.assertEqual(state.warriors["cats"], 0)
+        self.assertEqual(state.warriors["birds"], 0)
+        self.assertEqual(removed["cats"]["pieces"], (workshop,))
+        self.assertEqual(removed["birds"]["pieces"], (token,))
+        self.assertEqual((cat_score.points, bird_score.points), (1, 1))
+
+    def test_invalid_defender_selection_does_not_mutate_either_side(self):
+        state = main.WoodlandBoard().clearings[5]
+        state.warriors.update({"cats": 1, "birds": 1})
+        state.add_token("birds", "roost")
+        score_a, score_b = main.FactionScore(), main.FactionScore()
+        with self.assertRaises(ValueError):
+            main.resolve_battle_hits(state, "cats", "birds", 2, 1, score_a, score_b)
+        self.assertEqual(state.warriors["cats"], 1)
+        self.assertEqual(state.warriors["birds"], 1)
+        self.assertEqual(len(state.tokens), 1)
+        self.assertEqual((score_a.points, score_b.points), (0, 0))
+
+    def test_excess_hits_and_dominance_scoring(self):
+        state = main.WoodlandBoard().clearings[5]
+        state.warriors["cats"] = 1
+        state.add_token("birds", "roost")
+        score_a, score_b = main.FactionScore(), main.FactionScore()
+        score_a.gain(10)
+        score_a.activate_dominance("bird")
+        main.resolve_battle_hits(state, "cats", "birds", 3, 0,
+                                 score_a, score_b, [], [state.tokens[0]])
+        self.assertEqual(state.tokens, [])
+        self.assertEqual(score_a.points, 10)
+
 
 class FactionScoreTest(unittest.TestCase):
     def test_dominance_changes_victory_condition_and_disables_point_scoring(self):
